@@ -66,8 +66,14 @@ from .urlutils import (
 _HONEST_USER_AGENT = HONEST_USER_AGENT
 
 
+_AGENT_ACCEPT = "text/markdown, text/x-markdown;q=0.9, text/plain;q=0.8, */*;q=0.1"
+
+
 def _build_request_headers(profile: str, cfg: Any | None) -> dict[str, str]:
     """HTTP request headers for `profile`.
+
+    `agent`: the honest UA asking for Markdown first, for the origin-Markdown
+    probes (`vasco.fetch.agentmd`); never used for the page fetch itself.
 
     `browser` (default): a full modern-Chrome shape (`Sec-Fetch-*` etc.) so WAFs
     that reject a bare User-Agent don't short-circuit before the browser tier; the
@@ -77,6 +83,10 @@ def _build_request_headers(profile: str, cfg: Any | None) -> dict[str, str]:
     """
     if profile == "honest":
         return {"User-Agent": _HONEST_USER_AGENT, "Accept": "*/*"}
+    if profile == "agent":
+        # Asking for the Markdown a site publishes for agents. Says what it is:
+        # this channel exists for agents, so a browser disguise gains nothing.
+        return {"User-Agent": _HONEST_USER_AGENT, "Accept": _AGENT_ACCEPT}
     user_agent = _HONEST_USER_AGENT
     if cfg is not None:
         with contextlib.suppress(Exception):

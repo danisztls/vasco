@@ -71,6 +71,22 @@ CREATE TABLE IF NOT EXISTS route_header_profile (
   profile      TEXT,
   updated_at   INTEGER
 );
+
+-- What a route learned about origin Markdown (Markdown the site publishes for
+-- agents). `status`: origin (offered and it matched the human page) | none
+-- (nothing offered) | divergent (offered, didn't match) | unverified (offered,
+-- the human page was too thin to check) | reported (a consumer reported it).
+-- `channel` is how it was obtained; `recall`/`precision` the last check's scores.
+CREATE TABLE IF NOT EXISTS route_agent_markdown (
+  route_key    TEXT PRIMARY KEY,
+  status       TEXT,
+  channel      TEXT,
+  recall       REAL,
+  precision    REAL,
+  checked_url  TEXT,
+  verified_at  INTEGER,
+  updated_at   INTEGER
+);
 """
 
 # A probe verdict older than this is treated as unknown (re-probed), so a domain
@@ -304,9 +320,52 @@ class Cache:
         )
         self._conn.commit()
 
-    def get_probe(self, provider: str, domain: str) -> bool | None:
+    def get_agent_markdown(self, route_key: str) -> dict | None:
+        """The route's learned origin-Markdown row, or ``None`` if unlearned."""
+        cur = self._conn.execute(
+            "SELECT * FROM route_agent_markdown WHERE route_key = ?", (route_key,)
+        )
+        row = cur.fetchone()
+        return dict(row) if row is not None else None
+
+    def set_agent_markdown(
+        self,
+        route_key: str,
+        *,
+        status: str,
+        channel: str | None = None,
+        recall: float | None = None,
+        precision: float | None = None,
+        checked_url: str | None = None,
+        verified_at: int | None = None,
+    ) -> None:
+        """Persist what a route learned about origin Markdown (upsert)."""
+        self._conn.execute(
+            """
+            INSERT OR REPLACE INTO route_agent_markdown (
+                route_key, status, channel, recall, precision, checked_url,
+                verified_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                route_key,
+                status,
+                channel,
+                recall,
+                precision,
+                checked_url,
+                verified_at,
+                int(time.time()),
+            ),
+        )
+        self._conn.commit()
+
+    def get_probe(
+        self, provider: str, domain: str, *, max_age_seconds: int | None = None
+    ) -> bool | None:
         """Persisted adapter-applicability verdict for a domain, or ``None`` if
-        unknown or stale (older than ``_PROBE_TTL_SECONDS``)."""
+        unknown or stale (older than ``max_age_seconds``, default
+        ``_PROBE_TTL_SECONDS``)."""
         cur = self._conn.execute(
             "SELECT is_match, updated_at FROM adapter_probe WHERE provider = ? AND domain = ?",
             (provider, domain),
@@ -315,7 +374,8 @@ class Cache:
         if row is None:
             return None
         updated = row["updated_at"]
-        if updated is not None and updated < int(time.time()) - _PROBE_TTL_SECONDS:
+        max_age = _PROBE_TTL_SECONDS if max_age_seconds is None else max_age_seconds
+        if updated is not None and updated < int(time.time()) - max_age:
             return None
         return bool(row["is_match"])
 
@@ -373,6 +433,12 @@ class Cache:
         self._conn.execute(
             "DELETE FROM adapter_probe WHERE domain = ? OR domain LIKE ?",
             (target, f"%.{target}"),
+        )
+        # And what its routes learned about origin Markdown (route keys are the
+        # registered domain, optionally followed by "/<first path segment>").
+        self._conn.execute(
+            "DELETE FROM route_agent_markdown WHERE route_key = ? OR route_key LIKE ?",
+            (target, f"{target}/%"),
         )
         self._conn.commit()
         return cur.rowcount

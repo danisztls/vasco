@@ -90,12 +90,24 @@
 #   rate_limit_rps: 1.0        # max network fetch starts/sec per domain; 0 = off
 #   max_concurrent_per_domain: 2  # max simultaneous in-flight fetches per domain; 0 = unlimited
 
+# agent_markdown:               # Markdown sites publish for agents (Accept: text/markdown,
+#                               # <link rel=alternate type=text/markdown>, llms.txt index, .md twin).
+#                               # Served instead of vasco's extraction only after it matches the page
+#                               # a human sees; the working channel is learned per route.
+#   enabled: true              # true | false (false = always vasco's own extraction)
+#   reverify_seconds: 604800   # how long a route's passed check stands (7 days)
+#   relearn_seconds: 2592000   # wait before re-probing a route that offered nothing or failed (30 days)
+#   report_ttl_seconds: 2592000  # how long a consumer report keeps a route off it (30 days)
+#   budget_seconds: 4.0        # wall clock the probes may add to a route's first fetch
+
 # domains:                      # per-host fetch overrides (keyed by host; YAML only)
 #   gitlab.wikimedia.org:       # headers: browser (default modern-Chrome shape)
 #     headers: honest           #        | honest (minimal client headers — for WAFs
 #   git.example.com: honest     # that 403 the half-fingerprint). Shorthand: host: honest.
 #                               # Known public GitLab hosts are already seeded honest
 #                               # in code; the http tier also learns honest on a 403.
+#   docs.example.com:
+#     agent_markdown: false     # never use this host's agent Markdown
 
 # adapters:                     # per-source content adapters (env: VASCO_ADAPTERS_<SUB>_<FIELD>)
 #   shopping:                   # Google Shopping (labels only; parser is PT-BR)

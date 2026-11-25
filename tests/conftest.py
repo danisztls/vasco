@@ -26,3 +26,21 @@ def _isolate_user_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
     monkeypatch.delenv("VASCO_LOGGING_PATH", raising=False)
     monkeypatch.setenv("VASCO_SERVICE_SOCKET", str(tmp_path / "no-vascod.sock"))
+
+
+@pytest.fixture(autouse=True)
+def _no_origin_markdown(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Answer every origin-Markdown probe with a 404, so the rest of the suite
+    sees the chain exactly as before (call counts on the http stubs, no network).
+    Tests of `vasco.fetch.agentmd` opt out with ``@pytest.mark.origin_markdown``
+    and stub `core._http_fetch` themselves."""
+    if request.node.get_closest_marker("origin_markdown"):
+        return
+    from vasco.fetch import agentmd
+
+    async def _absent(url: str, **_kw: object) -> tuple[str, int, dict[str, str]]:
+        return "", 404, {"_url_final": url}
+
+    monkeypatch.setattr(agentmd, "_get", _absent)

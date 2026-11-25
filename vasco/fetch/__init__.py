@@ -59,7 +59,7 @@ from vasco.adapters import (
 )
 from vasco.config import QualityCfg
 from vasco.converters import convert
-from vasco.envelope import SOURCE_ORIGIN
+from vasco.envelope import SOURCE_EXTRACTED, SOURCE_ORIGIN
 from vasco.envelope import (
     base_envelope as _base_envelope,
 )
@@ -72,7 +72,7 @@ from vasco.envelope import (
 )
 from vasco.errors import FailureReason
 
-from . import browser
+from . import agentmd, browser
 from .caching import (
     _cache_put,
     _finalize_adapter_envelope,
@@ -101,6 +101,7 @@ from .urlutils import (
     _normalize_url,
     _pandoc_format,
     _parse_retry_after,
+    _route_key,
 )
 from .urlutils import (
     _supported_accept_encoding as _supported_accept_encoding,
@@ -586,7 +587,30 @@ async def _fetch_html_envelope(
 
     Returns ``(envelope, browser_started)``. Never raises — the safety net
     turns an unhandled error into a SERVER_ERROR failure envelope.
+
+    Origin Markdown (`agentmd`) brackets the chain: a route whose channel has
+    been verified is served straight from it before the chain runs, and every
+    other route checks for it after the page has been extracted.
     """
+    md_plan: agentmd.Plan | None = None
+    if not raw and mode in ("auto", "http") and agentmd.enabled_for(url, cfg):
+        md_plan = agentmd.plan(_route_key(url), cache, cfg)
+        if md_plan.action == "fast":
+            try:
+                fast = await agentmd.fast(
+                    url,
+                    md_plan.row or {},
+                    base=dict(base),
+                    deadline_monotonic=deadline_monotonic,
+                    cache=cache,
+                    cfg=cfg,
+                    phases=phases,
+                )
+            except Exception:
+                fast = None
+            if fast is not None:
+                return store(fast), browser_started
+            md_plan = agentmd.Plan("discover", md_plan.row)
     try:
         outcome = await _do_fetch_html(
             url,
@@ -683,6 +707,24 @@ async def _fetch_html_envelope(
             envelope = _converted_success(
                 outcome, html, base=base, cfg=cfg, phases=phases
             )
+            if (
+                md_plan is not None
+                and "failure" not in envelope
+                and (envelope.get("provenance") or {}).get("source") == SOURCE_EXTRACTED
+            ):
+                # The extracted page stands if this fails; origin Markdown is a bonus.
+                with contextlib.suppress(Exception):
+                    envelope = await agentmd.after_extraction(
+                        url,
+                        envelope,
+                        html,
+                        md_plan,
+                        base=base,
+                        deadline_monotonic=deadline_monotonic,
+                        cache=cache,
+                        cfg=cfg,
+                        phases=phases,
+                    )
         return store(envelope), browser_started
     except Exception as exc:
         # Last-resort safety net: never raise out of fetch.

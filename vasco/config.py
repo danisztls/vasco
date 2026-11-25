@@ -353,6 +353,26 @@ class ServiceCfg:
 
 
 @dataclass(frozen=True)
+class AgentMarkdownCfg:
+    """Markdown a site publishes for agents (an `Accept: text/markdown` answer, a
+    `<link rel="alternate" type="text/markdown">`, its llms.txt index, a `.md`
+    twin of the page). Served in place of vasco's own extraction only once it
+    has been checked against the page a human sees; which channel works is
+    learned per route. Timings are seconds."""
+
+    enabled: bool = True
+    # How long a route's passed check stands before the next fetch re-checks it.
+    reverify_seconds: int = 7 * 86400
+    # How long a route that offered nothing, failed the check or couldn't be
+    # checked stays on vasco's extraction before it is probed again.
+    relearn_seconds: int = 30 * 86400
+    # How long a consumer's report keeps a route off the origin's Markdown.
+    report_ttl_seconds: int = 30 * 86400
+    # Wall clock the probes may add to a first fetch of a route.
+    budget_seconds: float = 4.0
+
+
+@dataclass(frozen=True)
 class DomainCfg:
     """Per-domain fetch overrides keyed by host. `headers` picks the HTTP header
     profile the http tier sends — ``browser`` (default modern-Chrome shape) or
@@ -362,6 +382,8 @@ class DomainCfg:
 
     host: str
     headers: str = "browser"
+    # False keeps this host on vasco's own extraction (no origin Markdown).
+    agent_markdown: bool = True
 
 
 @dataclass(frozen=True)
@@ -376,6 +398,7 @@ class Config:
     answer: AnswerCfg = field(default_factory=AnswerCfg)
     adapters: AdaptersCfg = field(default_factory=AdaptersCfg)
     service: ServiceCfg = field(default_factory=ServiceCfg)
+    agent_markdown: AgentMarkdownCfg = field(default_factory=AgentMarkdownCfg)
     # Per-host overrides from the top-level `domains:` map (see DomainCfg).
     domains: tuple[DomainCfg, ...] = ()
 
@@ -392,6 +415,7 @@ _SECTIONS: dict[str, type] = {
     "quality": QualityCfg,
     # `answer` is handled by `_load_answer` (a provider chain, not flat scalars).
     "service": ServiceCfg,
+    "agent_markdown": AgentMarkdownCfg,
 }
 
 # Per-source content-adapter sections, nested under the `adapters` key.
@@ -580,10 +604,10 @@ _VALID_HEADER_PROFILES = frozenset({"browser", "honest"})
 def _load_domains(raw: Any) -> tuple[DomainCfg, ...]:
     """Parse the top-level ``domains:`` YAML map → a tuple of `DomainCfg`.
 
-    Accepts ``{host: {headers: honest}}`` (and a bare ``{host: honest}``
-    shorthand). Hosts are lowercased; an unknown/invalid ``headers`` value is
-    skipped (defaults stay ``browser``). YAML-only — there is no env override for
-    a free-form map.
+    Accepts ``{host: {headers: honest, agent_markdown: false}}`` (and a bare
+    ``{host: honest}`` shorthand for the header profile). Hosts are lowercased; an
+    unknown/invalid ``headers`` value skips the rule. YAML-only — there is no env
+    override for a free-form map.
     """
     if not isinstance(raw, dict):
         return ()
@@ -591,13 +615,21 @@ def _load_domains(raw: Any) -> tuple[DomainCfg, ...]:
     for host, spec in raw.items():
         if not isinstance(host, str) or not host.strip():
             continue
+        agent_markdown = True
         if isinstance(spec, str):
             headers = spec
         elif isinstance(spec, dict):
             headers = spec.get("headers", "browser")
+            agent_markdown = _coerce(spec.get("agent_markdown", True), bool)
         else:
             continue
         if headers not in _VALID_HEADER_PROFILES:
             continue
-        rules.append(DomainCfg(host=host.strip().lower(), headers=headers))
+        rules.append(
+            DomainCfg(
+                host=host.strip().lower(),
+                headers=headers,
+                agent_markdown=agent_markdown,
+            )
+        )
     return tuple(rules)

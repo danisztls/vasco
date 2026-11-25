@@ -87,6 +87,24 @@ CREATE TABLE IF NOT EXISTS route_agent_markdown (
   verified_at  INTEGER,
   updated_at   INTEGER
 );
+
+-- Consumers' reports of content that cloaks or targets agents. Kept for a human
+-- to review; `action` is what the report did (demoted | refuted | recorded).
+-- Not cache state: purge_domain leaves it alone.
+CREATE TABLE IF NOT EXISTS content_report (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  url         TEXT,
+  route_key   TEXT,
+  domain      TEXT,
+  kind        TEXT,
+  rationale   TEXT,
+  consumer    TEXT,
+  verdict     TEXT,
+  action      TEXT,
+  created_at  INTEGER,
+  expires_at  INTEGER
+);
+CREATE INDEX IF NOT EXISTS content_report_route ON content_report (route_key);
 """
 
 # A probe verdict older than this is treated as unknown (re-probed), so a domain
@@ -359,6 +377,103 @@ class Cache:
             ),
         )
         self._conn.commit()
+
+    def add_report(
+        self,
+        *,
+        url: str,
+        route_key: str,
+        kind: str,
+        rationale: str,
+        consumer: str,
+        verdict: str | None,
+        action: str,
+        ttl_seconds: int,
+    ) -> int:
+        """Record a consumer's content report; returns its id."""
+        now = int(time.time())
+        cur = self._conn.execute(
+            """
+            INSERT INTO content_report (
+                url, route_key, domain, kind, rationale, consumer, verdict,
+                action, created_at, expires_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                url,
+                route_key,
+                registered_domain(url),
+                kind,
+                rationale,
+                consumer,
+                verdict,
+                action,
+                now,
+                now + int(ttl_seconds),
+            ),
+        )
+        self._conn.commit()
+        return int(cur.lastrowid or 0)
+
+    def report_counts(self, route_key: str) -> dict[str, int]:
+        """Live (unexpired, not refuted) reports on a route, counted per kind."""
+        cur = self._conn.execute(
+            """
+            SELECT kind, COUNT(*) AS n FROM content_report
+            WHERE route_key = ? AND expires_at > ? AND action != 'refuted'
+            GROUP BY kind
+            """,
+            (route_key, int(time.time())),
+        )
+        return {row["kind"]: row["n"] for row in cur}
+
+    def list_reports(
+        self, *, domain: str | None = None, include_expired: bool = False
+    ) -> list[dict]:
+        """Reports, newest first, optionally for one registered domain."""
+        sql = "SELECT * FROM content_report WHERE 1=1"
+        args: list = []
+        if domain:
+            sql += " AND domain = ?"
+            args.append(registered_domain(domain) or domain)
+        if not include_expired:
+            sql += " AND expires_at > ?"
+            args.append(int(time.time()))
+        sql += " ORDER BY created_at DESC, id DESC"
+        return [dict(row) for row in self._conn.execute(sql, args)]
+
+    def clear_reports(
+        self, *, domain: str | None = None, report_id: int | None = None
+    ) -> int:
+        """Delete reports (all, one domain's, or one by id) and let the routes
+        they demoted be probed again. Returns how many reports went."""
+        where, args = "1=1", []
+        if report_id is not None:
+            where, args = "id = ?", [report_id]
+        elif domain:
+            where, args = "domain = ?", [registered_domain(domain) or domain]
+        routes = [
+            row["route_key"]
+            for row in self._conn.execute(
+                f"SELECT DISTINCT route_key FROM content_report WHERE {where}", args
+            )
+        ]
+        cur = self._conn.execute(f"DELETE FROM content_report WHERE {where}", args)
+        for route in routes:
+            self._conn.execute(
+                "DELETE FROM route_agent_markdown WHERE route_key = ? AND status = 'reported'",
+                (route,),
+            )
+        self._conn.commit()
+        return cur.rowcount or 0
+
+    def delete(self, url: str) -> int:
+        """Drop one URL's cached envelope."""
+        cur = self._conn.execute(
+            "DELETE FROM fetch_cache WHERE url = ?", (normalize_url(url),)
+        )
+        self._conn.commit()
+        return cur.rowcount or 0
 
     def get_probe(
         self, provider: str, domain: str, *, max_age_seconds: int | None = None

@@ -43,7 +43,10 @@ OP_EXTRACT = "extract"
 OP_ANSWER = "answer"
 OP_MAP = "map"
 OP_SEARCH = "search"
-OPS = frozenset({OP_FETCH, OP_FETCH_MANY, OP_EXTRACT, OP_ANSWER, OP_MAP, OP_SEARCH})
+OP_REPORT = "report"
+OPS = frozenset(
+    {OP_FETCH, OP_FETCH_MANY, OP_EXTRACT, OP_ANSWER, OP_MAP, OP_SEARCH, OP_REPORT}
+)
 
 _HEADER = struct.Struct("!I")
 # Bound inbound memory: reject frames larger than this (mirror browser_server).

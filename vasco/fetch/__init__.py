@@ -269,6 +269,9 @@ async def _fetch_one_inner(
         cache=cache,
         cfg=cfg,
     )
+    # Outside the cache on purpose: a report lands on a route's pages at once,
+    # cached or not, and expires the same way.
+    agentmd.annotate_reports(envelope, cache)
     _stamp_phases(envelope, started_monotonic=started, phases=phases)
     return envelope, browser_started
 

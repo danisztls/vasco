@@ -669,6 +669,58 @@ async def fast(
     )
 
 
+async def discover(
+    page_url: str,
+    html: str,
+    *,
+    deadline_monotonic: float,
+    cache: Any | None,
+    cfg: Any | None,
+    phases: _Phases,
+) -> tuple[str, str, str] | None:
+    """Find a page's origin Markdown. Returns ``(markdown, markdown_url, via)``.
+
+    A declared alternate ends the search: the page said where its Markdown is.
+    Otherwise the URL-derivable channels are tried together and the first in
+    preference order wins.
+    """
+    alternate = find_alternate(html, page_url)
+    if alternate is not None:
+        md = await _fetch_md(
+            alternate,
+            page_url,
+            strict=False,
+            deadline_monotonic=deadline_monotonic,
+            cfg=cfg,
+            phases=phases,
+        )
+        if md is None:
+            return None
+        # An alternate at the URL's own twin is the derivable channel: learn
+        # that, so later pages on the route skip the HTML.
+        via = MD_SUFFIX if alternate == md_suffix_url(page_url) else LINK_ALTERNATE
+        return md, alternate, via
+    channels = (ACCEPT, LLMSTXT_INDEX, MD_SUFFIX)
+    results = await asyncio.gather(
+        *(
+            _probe(
+                ch,
+                page_url,
+                deadline_monotonic=deadline_monotonic,
+                cache=cache,
+                cfg=cfg,
+                phases=phases,
+            )
+            for ch in channels
+        ),
+        return_exceptions=True,
+    )
+    for ch, res in zip(channels, results, strict=True):
+        if isinstance(res, tuple):
+            return res[0], res[1], ch
+    return None
+
+
 async def after_extraction(
     url: str,
     page: dict[str, Any],
@@ -702,46 +754,18 @@ async def after_extraction(
         return page
 
     page_url = page.get("url_final") or url
-    found: tuple[str, str, str] | None = None
-    alternate = find_alternate(html, page_url)
-    if alternate is not None:
-        md = await _fetch_md(
-            alternate,
-            page_url,
-            strict=False,
-            deadline_monotonic=probe_deadline,
-            cfg=cfg,
-            phases=phases,
-        )
-        if md is not None:
-            # An alternate at the URL's own twin is the derivable channel: learn
-            # that, so later pages on the route skip the HTML.
-            via = MD_SUFFIX if alternate == md_suffix_url(page_url) else LINK_ALTERNATE
-            found = (md, alternate, via)
-    elif current.action == "follow":
+    if current.action == "follow" and find_alternate(html, page_url) is None:
         # A route learned on alternates, and this page declares none: nothing
         # to learn from one page without it.
         return page
-    else:
-        channels = (ACCEPT, LLMSTXT_INDEX, MD_SUFFIX)
-        results = await asyncio.gather(
-            *(
-                _probe(
-                    ch,
-                    page_url,
-                    deadline_monotonic=probe_deadline,
-                    cache=cache,
-                    cfg=cfg,
-                    phases=phases,
-                )
-                for ch in channels
-            ),
-            return_exceptions=True,
-        )
-        for ch, res in zip(channels, results, strict=True):
-            if isinstance(res, tuple):
-                found = (res[0], res[1], ch)
-                break
+    found = await discover(
+        page_url,
+        html,
+        deadline_monotonic=probe_deadline,
+        cache=cache,
+        cfg=cfg,
+        phases=phases,
+    )
 
     now = int(time.time())
     if found is None:
@@ -797,3 +821,97 @@ async def after_extraction(
         else "origin_markdown_unverified"
     )
     return _annotate(page, note, warning)
+
+
+async def verify(
+    url: str, *, cache: Any | None, cfg: Any | None, deadline: float = 30.0
+) -> dict[str, Any]:
+    """Fetch both views of a page fresh and check them. Learns nothing.
+
+    For a consumer's cloaking report: the verdict decides what the report does.
+    Returns ``{"status": consistent|divergent|unverified|no_origin_markdown, …}``;
+    a page the chain couldn't fetch is ``unverified`` with a ``reason``.
+    """
+    from vasco.envelope import base_envelope
+    from vasco.errors import FailureReason
+
+    from . import browser
+    from .phases import _convert_html
+
+    deadline_monotonic = time.monotonic() + max(0.0, float(deadline))
+    phases = _Phases()
+    base = base_envelope(
+        url_requested=url,
+        url_normalized=normalize_url(url),
+        url_final=None,
+        http_status=0,
+        mode_used="http",
+        content_type="text/html",
+    )
+    outcome = await core._do_fetch_html(
+        url,
+        base=base,
+        mode="auto",
+        deadline_monotonic=deadline_monotonic,
+        cache=cache,
+        cfg=cfg,
+        phases=phases,
+    )
+    try:
+        if outcome.reason != FailureReason.OK:
+            return {
+                "status": UNVERIFIED,
+                "reason": f"page fetch failed: {outcome.reason}",
+            }
+        headers = outcome.headers if isinstance(outcome.headers, dict) else {}
+        page_url = headers.get("_url_final") or url
+        if outcome.meta is not None:
+            extracted = outcome.markdown or ""
+        else:
+            extracted = _convert_html(outcome.html, page_url, phases)[0]
+        found = await discover(
+            page_url,
+            outcome.html,
+            deadline_monotonic=deadline_monotonic,
+            cache=cache,
+            cfg=cfg,
+            phases=phases,
+        )
+        if found is None:
+            return {"status": "no_origin_markdown"}
+        md, md_url, via = found
+        check = compare(md, extracted_md=extracted, html=outcome.html)
+        return {
+            **check.report(),
+            "url": md_url,
+            "via": via,
+            "checked_at": int(time.time()),
+        }
+    finally:
+        if outcome.browser_started:
+            with contextlib.suppress(Exception):
+                await browser.get_browser(cfg).close()
+
+
+def annotate_reports(envelope: dict[str, Any], cache: Any | None) -> dict[str, Any]:
+    """Add the route's live consumer reports to a success envelope.
+
+    Only the counts per kind: a report's rationale is prose an agent wrote after
+    reading the page, so it may carry the page's own injection, and is kept for
+    a human to review (`vasco reports list`), never echoed to another agent.
+    """
+    if "failure" in envelope or cache is None or not hasattr(cache, "report_counts"):
+        return envelope
+    url = envelope.get("url_canonical") or envelope.get("url_requested") or ""
+    try:
+        counts = cache.report_counts(_route_key(url))
+    except Exception:
+        return envelope
+    if counts:
+        prov = dict(envelope.get("provenance") or {})
+        prov["reports"] = counts
+        envelope["provenance"] = prov
+        warnings = envelope.setdefault("warnings", [])
+        if "reported_content" not in warnings:
+            warnings.append("reported_content")
+    return envelope

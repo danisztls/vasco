@@ -29,6 +29,7 @@ from typing import Any
 
 from vasco import extract as _extract
 from vasco import map as _map
+from vasco import reports as _reports
 from vasco import summarize as _summarize
 from vasco.cache import Cache
 from vasco.config import Config, load_config
@@ -57,6 +58,7 @@ _EXTRACT_KEYS = (
 _ANSWER_KEYS = ("question", "mode", "deadline", "use_cache", "refresh")
 _MAP_KEYS = ("source", "limit", "exclude", "size", "budget")
 _SEARCH_KEYS = ("max_results", "region", "time", "site")
+_REPORT_KEYS = ("kind", "rationale", "consumer", "deadline")
 
 
 def _pick(params: dict[str, Any], allowed: tuple[str, ...]) -> dict[str, Any]:
@@ -131,6 +133,13 @@ class Dispatcher:
                     {"title": r.title, "url": r.url, "snippet": r.snippet}
                     for r in searcher.search(query, **kw)
                 ]
+            )
+        if op == protocol.OP_REPORT:
+            return await _reports.report(
+                params["url"],
+                cache=self.cache,
+                cfg=self.cfg,
+                **_pick(params, _REPORT_KEYS),
             )
         raise ValueError(f"unknown op: {op!r}")
 

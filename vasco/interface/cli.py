@@ -721,6 +721,115 @@ def cache_stats(
 
 
 # ---------------------------------------------------------------------------
+# content reports
+# ---------------------------------------------------------------------------
+
+
+def _emit(obj: Any, is_human: bool) -> None:
+    if is_human:
+        from vasco import render as _render
+
+        _render.render_json(obj)
+    else:
+        json.dump(obj, sys.stdout, indent=2, ensure_ascii=False)
+        sys.stdout.write("\n")
+
+
+@app.command()
+def report(
+    url: Annotated[str, typer.Argument(help="The page being reported.")],
+    kind: Annotated[str, typer.Option("--kind", help="cloaking | injection | other.")],
+    rationale: Annotated[
+        str,
+        typer.Option(
+            "--rationale",
+            help="One or two sentences (at most 500 characters) on what you saw and why.",
+        ),
+    ],
+    human: HumanOpt = False,
+    json_: JsonOpt = False,
+) -> None:
+    """Report a page whose content cloaks or targets agents.
+
+    A cloaking report is re-checked against the page a human sees first; the
+    result says what the report did.
+    """
+    from vasco import config as _config
+    from vasco import reports as _reports
+
+    cfg = _config.load_config()
+    is_human = _resolve_output(human, json_)
+    c = _open_cache(cfg)
+    try:
+        result = asyncio.run(
+            _reports.report(
+                url, kind=kind, rationale=rationale, consumer="cli", cache=c, cfg=cfg
+            )
+        )
+    finally:
+        c.close()
+    _emit(result, is_human)
+    if not result.get("recorded"):
+        raise typer.Exit(code=1)
+
+
+reports_app = typer.Typer(
+    no_args_is_help=True, help="Review and clear consumers' content reports."
+)
+app.add_typer(reports_app, name="reports")
+
+
+@reports_app.command("list")
+def reports_list(
+    domain: Annotated[
+        str | None, typer.Option("--domain", help="Only this registered domain.")
+    ] = None,
+    include_expired: Annotated[
+        bool, typer.Option("--all", help="Include expired reports.")
+    ] = False,
+    human: HumanOpt = False,
+    json_: JsonOpt = False,
+) -> None:
+    """List reports, newest first, with each one's rationale and effect."""
+    from vasco import config as _config
+
+    cfg = _config.load_config()
+    is_human = _resolve_output(human, json_)
+    c = _open_cache(cfg)
+    try:
+        rows = c.list_reports(domain=domain, include_expired=include_expired)
+    finally:
+        c.close()
+    _emit(rows, is_human)
+
+
+@reports_app.command("clear")
+def reports_clear(
+    domain: Annotated[
+        str | None, typer.Option("--domain", help="Clear one domain's reports.")
+    ] = None,
+    report_id: Annotated[
+        int | None, typer.Option("--id", help="Clear one report.")
+    ] = None,
+    everything: Annotated[
+        bool, typer.Option("--all", help="Clear every report.")
+    ] = False,
+) -> None:
+    """Dismiss reports; routes they took off origin Markdown are probed again."""
+    from vasco import config as _config
+
+    if domain is None and report_id is None and not everything:
+        raise typer.BadParameter("pass --domain, --id or --all")
+    cfg = _config.load_config()
+    c = _open_cache(cfg)
+    try:
+        n = c.clear_reports(domain=domain, report_id=report_id)
+    finally:
+        c.close()
+    print(f"Cleared {n} reports")
+
+
+# ---------------------------------------------------------------------------
 # config subcommands
 # ---------------------------------------------------------------------------
 

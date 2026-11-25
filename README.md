@@ -95,6 +95,8 @@ vasco answer    <url>    [--question "..."] [--mode ...] [--refresh] [--deadline
 vasco map       <url>    [--source llmstxt|sitemap|feeds|spider|all] [--size quick|standard|full] [--limit N] [--budget SECONDS]
                           [--exclude SUBSTR]...
 vasco normalize <url>
+vasco report    <url>     --kind cloaking|injection|other --rationale "..."
+vasco reports   list [--domain DOMAIN] [--all] | clear --domain DOMAIN|--id N|--all
 vasco cache     list | purge [--older-than 7d] [--domain DOMAIN] | stats
 vasco logs      stats [--days 1]
 vasco config    show
@@ -185,6 +187,11 @@ Every successful `fetch` — cache hit or miss, HTTP tier or browser tier or ada
     }
   },
   "markdown": "...",
+  "provenance": {
+    "source": "extracted",
+    "via": "trafilatura",
+    "url": "https://example.com"
+  },
   "duration_ms": 3208,
   "network_ms": 2534,
   "parse_ms": 445,
@@ -196,6 +203,8 @@ Every successful `fetch` — cache hit or miss, HTTP tier or browser tier or ada
 ```
 
 The shape lives in exactly one place (`vasco/envelope.py`) — core fetch and every adapter build through it.
+
+`provenance` says who wrote the text: `origin` is the site's own words served verbatim (a raw `.md`, or Markdown the site publishes for agents, see below), `extracted` is Vasco's extraction of what the site served (`trafilatura`, `pdftotext`, `ocr`, `pandoc`), and `adapter` is structured by a content adapter. `url` is where the text actually came from.
 
 Phase fields (`network_ms`, `parse_ms`, `cache_write_ms`, `attempts`, `escalated_from`) are populated on real fetches; cache hits and short-circuits stamp only `duration_ms`. `escalated_from` is set when auto-mode started in one tier and finished in another.
 
@@ -246,6 +255,16 @@ What makes it cheap in the common case:
 
 Cache lives at `$XDG_CACHE_HOME/vasco/cache.db`, keyed by `urls.normalize_url` — which lowercases, sorts params, strips a curated tracking-param denylist, folds AMP variants, collapses every YouTube URL form to `youtube.com/watch?v=<id>`, and unwraps known redirect wrappers (Facebook `l.php`, Google `/url?q=`, …) _before_ the rest, so a wrapped link is fetched and cached under its true key.
 
+## Markdown for agents
+
+Many sites publish Markdown meant for agents. Vasco looks for it four ways, over plain HTTP with an honest UA: the page answering `Accept: text/markdown` (`accept`), a `<link rel="alternate" type="text/markdown">` in the page (`link_alternate`), the page's `.md` link in the site's `/llms.txt` (`llmstxt_index`), and the llms.txt proposal's `page.md` twin (`md_suffix`).
+
+Content served only to agents can differ from what a human sees, so Vasco serves it only after checking it against the page: the HTML the normal chain fetched and Vasco's own extraction of it. It must keep most of the page's words (`recall`), add few words the page doesn't have (`precision`), and have almost no lines made of words absent from the page (`novel_lines`, which catches a short injected instruction inside a long document). A page that passes is served with `provenance.source: "origin"` and the scores under `provenance.verification`. One that fails is served as Vasco's extraction, with an `origin_markdown_divergent` warning and the scores under `provenance.origin_markdown`. The thresholds are initial guesses, not yet calibrated against a corpus.
+
+What works is learned per route, like the starting tier. A route that passed is fetched straight from its channel, without the HTML, until the check expires (7 days), and a route that offered nothing isn't probed again for 30. In testing the probes added under a second to a route's first fetch. Turn it off with `agent_markdown.enabled: false`, or per host with `domains: {host: {agent_markdown: false}}`.
+
+**Reports.** An agent that finds content that cloaks or tries to instruct it can say so with `report` (MCP tool or `vasco report`), giving a one- or two-sentence `rationale`. A `cloaking` report is re-checked against the page right away: confirmed or uncheckable, the route goes back to Vasco's extraction; refuted, nothing changes. An `injection` report takes the route off the site's Markdown and flags its pages with `provenance.reports` and a `reported_content` warning. A report can itself be planted by the page being read, so its effect is narrow by design: it only ever sends a route back to the page a human sees, it expires after 30 days, and its rationale is kept for you (`vasco reports list`) and never shown to another agent.
+
 ## Content adapters
 
 Some pages aren't articles. For those, Vasco routes to a source-specific adapter that parses a structural anchor into normalized data in `quality.*` instead of prose:
@@ -273,7 +292,7 @@ They compose into `slop_score` (0–1, higher is worse; 15% text / 85% metadata,
 
 ## MCP server
 
-`vasco mcp` runs on stdio, exposing `search`, `fetch`, `fetch_many`, `extract`, `answer`, and `map`. Every tool routes through vascod when it's reachable and falls back in-process otherwise.
+`vasco mcp` runs on stdio, exposing `search`, `fetch`, `fetch_many`, `extract`, `answer`, `map`, and `report`. Every tool routes through vascod when it's reachable and falls back in-process otherwise.
 
 Two things it does specifically for agents:
 

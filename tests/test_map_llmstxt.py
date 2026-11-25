@@ -23,9 +23,20 @@ class _FakeResponse:
         self.content = content or text.encode()
 
 
+class _HeadResponse:
+    def __init__(self, status_code: int, headers: dict[str, str]) -> None:
+        self.status_code = status_code
+        self.headers = headers
+
+
 def _patch_httpx(monkeypatch: pytest.MonkeyPatch, response: Any) -> MagicMock:
     mock = MagicMock(return_value=response)
     monkeypatch.setattr("vasco.map.httpx.get", mock)
+    # The llms-full.txt probe is a HEAD; answer it with "absent" unless a test
+    # patches it itself, so no test reaches the network.
+    monkeypatch.setattr(
+        "vasco.map.httpx.head", MagicMock(return_value=_HeadResponse(404, {}))
+    )
     return mock
 
 
@@ -145,3 +156,80 @@ def test_iter_llmstxt_yields_nothing_on_failure(
 
     records = list(_map._iter_llmstxt("https://example.com/"))
     assert records == []
+
+
+def test_llmstxt_sends_honest_user_agent(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from vasco.useragent import HONEST_USER_AGENT
+
+    monkeypatch.setattr(_map, "_llmstxt_dir", lambda: tmp_path)
+    mock = _patch_httpx(monkeypatch, _FakeResponse(text="# Site"))
+    _map._fetch_llmstxt("https://example.com/")
+    assert mock.call_args.kwargs["headers"]["User-Agent"] == HONEST_USER_AGENT
+
+
+@pytest.mark.parametrize(
+    ("status", "text", "definitive"),
+    [
+        (404, "Not Found", True),
+        (403, "Just a moment...", True),
+        (503, "busy", False),
+        (200, "<!DOCTYPE html><html></html>", True),
+        (200, "   ", True),
+    ],
+)
+def test_load_llmstxt_definitive_miss(
+    tmp_path: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    status: int,
+    text: str,
+    definitive: bool,
+) -> None:
+    monkeypatch.setattr(_map, "_llmstxt_dir", lambda: tmp_path)
+    _patch_httpx(monkeypatch, _FakeResponse(status_code=status, text=text))
+    content, _url, miss = _map.load_llmstxt("https://example.com/", quiet=True)
+    assert content is None
+    assert miss is definitive
+
+
+def test_load_llmstxt_network_error_is_not_definitive(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import httpx
+
+    monkeypatch.setattr(_map, "_llmstxt_dir", lambda: tmp_path)
+    monkeypatch.setattr(
+        "vasco.map.httpx.get", MagicMock(side_effect=httpx.ConnectError("down"))
+    )
+    assert _map.load_llmstxt("https://example.com/", quiet=True) == (None, None, False)
+
+
+def test_llms_full_pointer_record(monkeypatch: pytest.MonkeyPatch) -> None:
+    head = MagicMock(
+        return_value=_HeadResponse(
+            200,
+            {"content-type": "text/plain; charset=utf-8", "content-length": "4200000"},
+        )
+    )
+    monkeypatch.setattr("vasco.map.httpx.head", head)
+    record = _map._probe_llms_full("https://example.com/docs/page")
+    assert record == {
+        "url": "https://example.com/llms-full.txt",
+        "source": "llmstxt_full",
+        "lastmod": None,
+        "size": 4200000,
+    }
+    assert "content" not in record
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        _HeadResponse(404, {}),
+        _HeadResponse(200, {"content-type": "text/html"}),
+    ],
+)
+def test_llms_full_absent(monkeypatch: pytest.MonkeyPatch, response: Any) -> None:
+    monkeypatch.setattr("vasco.map.httpx.head", MagicMock(return_value=response))
+    assert _map._probe_llms_full("https://example.com/") is None

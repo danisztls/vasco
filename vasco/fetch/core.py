@@ -28,6 +28,7 @@ from vasco import strategy as seed_strategies
 from vasco.adapters import wayback
 from vasco.errors import BrowserServerUnavailable, FailureReason
 from vasco.urls import registered_domain
+from vasco.useragent import HONEST_USER_AGENT
 
 from . import bot_detect, browser
 from .phases import _convert_html, _convert_text, _HtmlOutcome, _ms_since, _Phases
@@ -59,12 +60,10 @@ from .urlutils import (
 # ---------------------------------------------------------------------------
 
 
-# A plain, honest client UA for the `honest` header profile. NOT a spoofed
-# browser: a "Chrome" UA without the full browser header suite reads as a headless
-# bot to stricter WAFs (→ 403), but an honest client is waved through. Verified
-# against gitlab.com + gitlab.wikimedia.org. Deliberately not cfg.fetch.user_agent
-# (its default IS the Chrome UA this profile exists to avoid).
-_HONEST_USER_AGENT = "Mozilla/5.0 (compatible; Vasco/0.1)"
+# The `honest` header profile's UA (see `vasco.useragent`). Verified against
+# gitlab.com + gitlab.wikimedia.org. Deliberately not cfg.fetch.user_agent (its
+# default IS the Chrome UA this profile exists to avoid).
+_HONEST_USER_AGENT = HONEST_USER_AGENT
 
 
 def _build_request_headers(profile: str, cfg: Any | None) -> dict[str, str]:

@@ -467,7 +467,10 @@ _MAP_READ_MARGIN = 30.0
     description=(
         "Discover URLs on a site via llms.txt, sitemap, feeds, or a shallow "
         "spider. Returns a list of {url, source, lastmod} records (llmstxt "
-        "records also include a `content` field with the raw file). Use "
+        "records also include a `content` field with the raw file; a "
+        "source='llmstxt_full' record points at the site's /llms-full.txt, the "
+        "whole site in one file, with its `size` in bytes; fetch it only when "
+        "you need all of it). Use "
         "`source` to select a specific discovery method: 'llmstxt' tries the "
         "site's /llms.txt first (curated for LLMs); fall back to 'sitemap' or "
         "'feeds' if llmstxt is absent or unhelpful. Pass `exclude` as a list "

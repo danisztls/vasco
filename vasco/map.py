@@ -18,6 +18,7 @@ import httpx
 
 from vasco import telemetry
 from vasco.quality import smuggling
+from vasco.useragent import HONEST_USER_AGENT
 
 _MAX_BODY_BYTES = 512 * 1024
 _DISK_TTL_SECONDS = 86400  # 24 h
@@ -112,12 +113,34 @@ def _llmstxt_dir() -> Path:
     return Path(base) / "vasco" / "llms.txt"
 
 
+_AGENT_HEADERS = {"User-Agent": HONEST_USER_AGENT}
+
+
 def _fetch_llmstxt(url: str) -> tuple[str | None, str | None]:
     """Fetch /llms.txt for the given URL's origin.
 
     Returns (content, llmstxt_url) or (None, None) on failure.
     Serves from on-disk cache when fresh (< 24h).
     """
+    content, llmstxt_url, _definitive = load_llmstxt(url)
+    return content, llmstxt_url
+
+
+def load_llmstxt(
+    url: str, *, timeout: float = 10.0, quiet: bool = False
+) -> tuple[str | None, str | None, bool]:
+    """`_fetch_llmstxt` plus whether a miss is *definitive*.
+
+    Returns ``(content, llmstxt_url, definitive_miss)``. A miss is definitive when
+    the site answered and the answer was "no llms.txt here": a 4xx (a 403 or a
+    challenge page included — a file hidden behind a bot check is not offered to
+    agents), an HTML page, an empty or oversized body. A network error or a 5xx
+    is not, so the fetch path doesn't memoize a flaky moment as "never".
+
+    The request goes out with the honest client UA over plain HTTP, never the
+    browser: llms.txt is written for agents, so a browser disguise gains nothing.
+    """
+    warn = (lambda _m: None) if quiet else _warn
     parts = urlsplit(url)
     origin = f"{parts.scheme}://{parts.netloc}"
     llmstxt_url = f"{origin}/llms.txt"
@@ -130,32 +153,34 @@ def _fetch_llmstxt(url: str) -> tuple[str | None, str | None]:
             if age < _DISK_TTL_SECONDS:
                 cached = cache_path.read_text(encoding="utf-8")
                 if not _looks_like_html(cached):
-                    return cached, llmstxt_url
+                    return cached, llmstxt_url, False
         except OSError:
             pass
 
     try:
-        resp = httpx.get(llmstxt_url, timeout=10, follow_redirects=True)
+        resp = httpx.get(
+            llmstxt_url, timeout=timeout, follow_redirects=True, headers=_AGENT_HEADERS
+        )
     except (httpx.HTTPError, OSError) as exc:
-        _warn(f"llms.txt fetch failed for {llmstxt_url}: {exc}")
-        return None, None
+        warn(f"llms.txt fetch failed for {llmstxt_url}: {exc}")
+        return None, None, False
 
     if resp.status_code != 200:
-        _warn(f"llms.txt returned {resp.status_code} for {llmstxt_url}")
-        return None, None
+        warn(f"llms.txt returned {resp.status_code} for {llmstxt_url}")
+        return None, None, 400 <= resp.status_code < 500
 
     if len(resp.content) > _MAX_BODY_BYTES:
-        _warn(f"llms.txt too large ({len(resp.content)} bytes) for {llmstxt_url}")
-        return None, None
+        warn(f"llms.txt too large ({len(resp.content)} bytes) for {llmstxt_url}")
+        return None, None, True
 
     content = resp.text
     if not content.strip():
-        _warn(f"llms.txt is empty for {llmstxt_url}")
-        return None, None
+        warn(f"llms.txt is empty for {llmstxt_url}")
+        return None, None, True
     # A site that serves its homepage for unknown paths isn't offering an llms.txt.
     if _looks_like_html(content):
-        _warn(f"llms.txt is an HTML page for {llmstxt_url}")
-        return None, None
+        warn(f"llms.txt is an HTML page for {llmstxt_url}")
+        return None, None, True
 
     try:
         cache_path.parent.mkdir(parents=True, exist_ok=True)
@@ -163,7 +188,36 @@ def _fetch_llmstxt(url: str) -> tuple[str | None, str | None]:
     except OSError:
         pass
 
-    return content, llmstxt_url
+    return content, llmstxt_url, False
+
+
+def _probe_llms_full(url: str, *, timeout: float = 10.0) -> dict[str, Any] | None:
+    """A pointer record for the origin's /llms-full.txt, or None if it has none.
+
+    llms-full.txt is the whole site flattened into one file and runs to
+    megabytes, so map returns its URL and size, never its body; `fetch` returns
+    the body when asked for that URL. A HEAD is enough to tell: a 200 that isn't
+    an HTML catch-all page.
+    """
+    parts = urlsplit(url)
+    full_url = f"{parts.scheme}://{parts.netloc}/llms-full.txt"
+    try:
+        resp = httpx.head(
+            full_url, timeout=timeout, follow_redirects=True, headers=_AGENT_HEADERS
+        )
+    except (httpx.HTTPError, OSError):
+        return None
+    if resp.status_code != 200:
+        return None
+    ctype = resp.headers.get("content-type", "").split(";")[0].strip().lower()
+    if ctype in ("text/html", "application/xhtml+xml"):
+        return None
+    size: int | None
+    try:
+        size = int(resp.headers.get("content-length", ""))
+    except ValueError:
+        size = None
+    return {"url": full_url, "source": "llmstxt_full", "lastmod": None, "size": size}
 
 
 def _guard_llmstxt(content: str, url: str | None, cfg: Any | None) -> str:
@@ -201,6 +255,9 @@ def _iter_llmstxt(url: str) -> Iterator[dict[str, Any]]:
             "content": content,
             "lastmod": None,
         }
+    full = _probe_llms_full(url)
+    if full is not None:
+        yield full
 
 
 def _walk_sitemaps(url: str, *, max_sitemaps: int) -> tuple[list[str], int]:

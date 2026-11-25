@@ -721,6 +721,76 @@ async def discover(
     return None
 
 
+_RESCUE_REASON = "the page rendered no text to check it against"
+
+
+async def rescue_empty(
+    url: str,
+    html: str,
+    current: Plan,
+    *,
+    base: dict[str, Any],
+    deadline_monotonic: float,
+    cache: Any | None,
+    cfg: Any | None,
+    phases: _Phases,
+) -> dict[str, Any] | None:
+    """Serve the site's own Markdown for a page that rendered no text at all.
+
+    A JavaScript-only page whose render came back empty (`EMPTY_BODY`) has no
+    human view to check origin Markdown against, so it is served *unchecked*:
+    ``verification.status`` is ``unverified`` with the reason, and the envelope
+    warns ``origin_markdown_unverified``. That is no weaker than fetching a raw
+    ``.md`` URL, which passes through unchecked too, and it beats an empty
+    failure. Routes the check or a report has turned against (divergent,
+    reported) and routes known to offer nothing are left failing.
+
+    Learns ``unverified`` for an unknown route, which keeps its pages that do
+    render on vasco's extraction while still letting the next empty one be
+    rescued. A learned ``origin`` row is left alone. Returns None when there is
+    nothing to serve.
+    """
+    row = current.row or {}
+    if current.action == "skip" and row.get("status") != UNVERIFIED:
+        return None
+    probe_deadline = _probe_deadline(deadline_monotonic, cfg)
+    if probe_deadline is None:
+        return None
+    page_url = base.get("url_final") or url
+    found = await discover(
+        page_url,
+        html,
+        deadline_monotonic=probe_deadline,
+        cache=cache,
+        cfg=cfg,
+        phases=phases,
+    )
+    route = _route_key(url)
+    if found is None:
+        if not row:
+            _learn(cache, route, status=NONE)
+        return None
+    md, md_url, via = found
+    if row.get("status") != ORIGIN:
+        _learn(cache, route, status=UNVERIFIED, channel=via, checked_url=page_url)
+    envelope = origin_envelope(
+        md,
+        base=base,
+        md_url=md_url,
+        via=via,
+        verification={
+            "status": UNVERIFIED,
+            "scope": "page",
+            "reason": _RESCUE_REASON,
+            "checked_at": int(time.time()),
+        },
+        page=None,
+        cfg=cfg,
+    )
+    envelope["warnings"].append("origin_markdown_unverified")
+    return envelope
+
+
 async def after_extraction(
     url: str,
     page: dict[str, Any],

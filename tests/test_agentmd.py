@@ -433,3 +433,90 @@ def test_purge_domain_forgets_learned_routes(cache: Cache) -> None:
     assert cache.get_agent_markdown(ROUTE) is None
     assert cache.get_agent_markdown("example.com") is None
     assert cache.get_agent_markdown(other) is not None
+
+
+# ---------------------------------------------------------------------------
+# Rescuing a page that rendered nothing (EMPTY_BODY)
+# ---------------------------------------------------------------------------
+
+_SHELL = (
+    "<!doctype html><html><head><title>App</title>{link}</head>"
+    '<body><div id="app"></div><script src="/app.js"></script></body></html>'
+)
+
+
+def _setup_shell(monkeypatch: pytest.MonkeyPatch, site: _Site) -> list[str]:
+    """http and browser both return the empty shell."""
+    monkeypatch.setattr(core_mod, "_http_fetch", site.fetch)
+    browser_calls: list[str] = []
+
+    class _ShellBrowser:
+        async def fetch(self, url: str, *a: Any, **kw: Any) -> Any:
+            browser_calls.append(url)
+            return site.html, 200, {"content-type": "text/html", "_url_final": url}
+
+        async def close(self) -> None:
+            return None
+
+    monkeypatch.setattr(browser_mod, "_pool", None, raising=False)
+    monkeypatch.setattr(browser_mod, "get_browser", lambda cfg=None: _ShellBrowser())
+    return browser_calls
+
+
+@pytestmark_om
+def test_empty_page_is_rescued_by_its_markdown_unchecked(
+    monkeypatch: pytest.MonkeyPatch, cache: Cache
+) -> None:
+    a = "https://app.example.com/docs/a"
+    shell = _SHELL.format(
+        link='<link rel="alternate" type="text/markdown" href="/docs/a.md">'
+    )
+    site = _Site(html=shell, agent={f"{a}.md": (ARTICLE_MD, "text/markdown")})
+    browser_calls = _setup_shell(monkeypatch, site)
+
+    env = _fetch(a, cache)
+    assert browser_calls == [a]  # the chain ran to the end first
+    assert "failure" not in env
+    assert env["markdown"] == ARTICLE_MD
+    prov = env["provenance"]
+    assert (prov["source"], prov["via"]) == ("origin", "md_suffix")
+    assert prov["verification"]["status"] == "unverified"
+    assert "no text" in prov["verification"]["reason"]
+    assert "origin_markdown_unverified" in env["warnings"]
+    route = _route_key(a)
+    assert cache.get_agent_markdown(route)["status"] == "unverified"
+
+    # The next empty page on the route is rescued too, despite the route's
+    # unverified row keeping rendering pages on the extraction.
+    b = "https://app.example.com/docs/b"
+    site.agent[f"{b}.md"] = (ARTICLE_MD, "text/markdown")
+    site.html = _SHELL.format(link="")
+    env_b = _fetch(b, cache)
+    assert env_b["provenance"]["verification"]["status"] == "unverified"
+
+
+@pytestmark_om
+def test_empty_page_stays_failed_on_a_distrusted_route(
+    monkeypatch: pytest.MonkeyPatch, cache: Cache
+) -> None:
+    a = "https://app.example.com/docs/a"
+    site = _Site(html=_SHELL.format(link=""), agent={a: (ARTICLE_MD, "text/markdown")})
+    _setup_shell(monkeypatch, site)
+    cache.set_agent_markdown(_route_key(a), status="divergent", channel="accept")
+
+    env = _fetch(a, cache)
+    assert env["failure"]["reason"] == "empty_body"
+    assert site.agent_fetches() == []
+
+
+@pytestmark_om
+def test_empty_page_with_no_markdown_stays_failed(
+    monkeypatch: pytest.MonkeyPatch, cache: Cache
+) -> None:
+    a = "https://app.example.com/docs/a"
+    site = _Site(html=_SHELL.format(link=""))
+    _setup_shell(monkeypatch, site)
+
+    env = _fetch(a, cache)
+    assert env["failure"]["reason"] == "empty_body"
+    assert cache.get_agent_markdown(_route_key(a))["status"] == "none"

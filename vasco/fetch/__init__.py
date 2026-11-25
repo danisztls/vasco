@@ -728,6 +728,26 @@ async def _fetch_html_envelope(
                         cfg=cfg,
                         phases=phases,
                     )
+            elif (
+                md_plan is not None
+                and (envelope.get("failure") or {}).get("reason")
+                == FailureReason.EMPTY_BODY
+            ):
+                # Nothing rendered: the site's own Markdown, unchecked and labelled
+                # so, beats an empty failure. The failure stands if this fails.
+                with contextlib.suppress(Exception):
+                    rescued = await agentmd.rescue_empty(
+                        url,
+                        html,
+                        md_plan,
+                        base=base,
+                        deadline_monotonic=deadline_monotonic,
+                        cache=cache,
+                        cfg=cfg,
+                        phases=phases,
+                    )
+                    if rescued is not None:
+                        envelope = rescued
         return store(envelope), browser_started
     except Exception as exc:
         # Last-resort safety net: never raise out of fetch.

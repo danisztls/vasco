@@ -89,6 +89,13 @@ def test_fetch_one_round_trips_through_real_cache(
         assert second["from_cache"] is True
         assert second["markdown"] == first["markdown"]
         assert second["title"] == first["title"]
+        # Extracted by vasco from the page, and the cache keeps saying so.
+        assert first["provenance"] == {
+            "source": "extracted",
+            "via": "trafilatura",
+            "url": "https://Example.COM/article",
+        }
+        assert second["provenance"] == first["provenance"]
     finally:
         cache.close()
 
@@ -583,10 +590,13 @@ def test_shopify_collection_end_to_end(
         assert env["quality"]["page_type"] == "collection"
         assert env["quality"]["result_count"] == 3
         assert env["quality"]["currency"] == "USD"
+        assert env["provenance"]["source"] == "adapter"
+        assert env["provenance"]["via"] == "shopify"
 
         again = asyncio.run(fetch_mod.fetch_one(url, cache=cache, deadline=10.0))
         assert again["from_cache"] is True
         assert again["quality"]["result_count"] == 3
+        assert again["provenance"] == env["provenance"]
     finally:
         cache.close()
         shopify_mod._reset_for_tests()
@@ -856,6 +866,9 @@ def test_textplain_body_passes_through_verbatim(
         assert env["markdown"] == _RAW_MARKDOWN
         assert env["word_count"] > 0
         assert "plaintext_passthrough" in env["warnings"]
+        # Served as text and passed through: the origin's own words.
+        assert env["provenance"]["source"] == "origin"
+        assert env["provenance"]["via"] == "direct"
         # The whole point: the browser tier never ran for a plain-text file.
         assert browser_calls == []
     finally:

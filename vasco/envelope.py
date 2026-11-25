@@ -60,6 +60,8 @@ class FetchEnvelope(TypedDict, total=False):
     quality: dict[str, Any]
     markdown: str
     warnings: list[str]
+    # Where the content came from (see ``provenance``) — success only.
+    provenance: dict[str, Any]
     # Failure (set by ``failure_envelope``, mutually exclusive with success).
     failure: dict[str, Any]
 
@@ -88,6 +90,26 @@ def base_envelope(
     }
 
 
+# `provenance.source`: whether the text is what the origin served, verbatim
+# (`origin`), what vasco extracted from what it served (`extracted`), or what a
+# source adapter structured out of the origin's data (`adapter`). `via` names the
+# channel or the converter; `url` is where the content actually came from.
+SOURCE_ORIGIN = "origin"
+SOURCE_EXTRACTED = "extracted"
+SOURCE_ADAPTER = "adapter"
+
+
+def provenance(source: str, via: str, url: str | None = None) -> dict[str, Any]:
+    """The envelope's ``provenance`` block.
+
+    Tells the consumer who wrote the text it is reading. Content the origin
+    served verbatim (a raw ``.md``, Markdown a site publishes for agents) is the
+    site's own words and may differ from what a human sees on the page; content
+    vasco extracted is derived from the page itself.
+    """
+    return {"source": source, "via": via, "url": url}
+
+
 def success_envelope(
     *,
     base: dict[str, Any],
@@ -96,8 +118,19 @@ def success_envelope(
     token_count_estimate: int,
 ) -> dict[str, Any]:
     """A success envelope. Every content key is always present (defaulting to
-    ``None``/empty), so callers cannot silently omit one."""
+    ``None``/empty), so callers cannot silently omit one.
+
+    ``metadata["provenance"]`` defaults to an adapter-built block; the core fetch
+    path's converters set their own. A provenance without a ``url`` gets the
+    envelope's ``url_final``.
+    """
     env = dict(base)
+    prov = dict(
+        metadata.get("provenance")
+        or provenance(SOURCE_ADAPTER, base.get("mode_used") or "adapter")
+    )
+    if not prov.get("url"):
+        prov["url"] = base.get("url_final")
     env.update(
         {
             "title": metadata.get("title"),
@@ -112,6 +145,7 @@ def success_envelope(
             "quality": metadata.get("quality", {}),
             "markdown": markdown,
             "warnings": list(metadata.get("warnings", [])),
+            "provenance": prov,
         }
     )
     return env

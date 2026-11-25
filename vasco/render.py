@@ -134,6 +134,9 @@ def _render_page_header(env: dict[str, Any], con: Console) -> None:
     meta: list[str] = []
     if env.get("mode_used"):
         meta.append(str(env["mode_used"]))
+    prov = env.get("provenance")
+    if isinstance(prov, dict) and prov.get("source"):
+        meta.append(f"{prov['source']} via {prov.get('via') or '?'}")
     if env.get("word_count"):
         meta.append(f"{env['word_count']} words")
     quality = env.get("quality") or {}

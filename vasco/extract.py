@@ -225,6 +225,7 @@ async def extract(
         "byline": env.get("byline"),
         "published": env.get("published"),
         "mode_used": env.get("mode_used"),
+        "provenance": env.get("provenance"),
         "ranker": rank,
         "query": query,
     }

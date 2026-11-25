@@ -269,6 +269,7 @@ async def answer(
         "byline": env.get("byline"),
         "published": env.get("published"),
         "mode_used": env.get("mode_used"),
+        "provenance": env.get("provenance"),
         "from_cache": env.get("from_cache", False),
         "word_count": env.get("word_count"),
         "model": result.model,

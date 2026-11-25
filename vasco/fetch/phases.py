@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from vasco.converters import convert
+from vasco.envelope import SOURCE_EXTRACTED, SOURCE_ORIGIN, provenance
 from vasco.errors import FailureReason
 
 
@@ -74,6 +75,7 @@ def _convert_html(html: str, url: str, phases: _Phases) -> tuple[str, dict[str, 
     except Exception:
         markdown, meta = "", {"word_count": 0}
     phases.parse_ms += _ms_since(t0)
+    meta["provenance"] = provenance(SOURCE_EXTRACTED, "trafilatura")
     return markdown, meta
 
 
@@ -92,6 +94,8 @@ def _convert_text(
     except Exception:
         markdown, meta = text or "", {"word_count": len((text or "").split())}
     phases.parse_ms += _ms_since(t0)
+    # Served as text, passed through untouched: the origin's own words.
+    meta["provenance"] = provenance(SOURCE_ORIGIN, "direct")
     return markdown, meta
 
 

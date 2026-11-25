@@ -22,9 +22,11 @@ except Exception:  # pragma: no cover
 
 from vasco import io as io_mod
 from vasco.converters import pandoc, pdf
+from vasco.envelope import SOURCE_EXTRACTED
 from vasco.envelope import (
     failure_envelope as _failure_envelope,
 )
+from vasco.envelope import provenance as _provenance
 from vasco.envelope import (
     success_envelope as _success_envelope,
 )
@@ -183,6 +185,10 @@ async def _fetch_pdf(
     phases.parse_ms += _ms_since(t_parse)
 
     base["content_type"] = "application/pdf"
+    ocr_used = any(w == "ocr_fallback" for w in meta.get("warnings", ()))
+    meta["provenance"] = _provenance(
+        SOURCE_EXTRACTED, "ocr" if ocr_used else "pdftotext"
+    )
     return _success_envelope(
         base=base,
         markdown=text,
@@ -264,6 +270,7 @@ async def _fetch_pandoc_doc(
         f"application/{fmt}",
     )
     base["content_type"] = mime
+    meta["provenance"] = _provenance(SOURCE_EXTRACTED, "pandoc")
     return _success_envelope(
         base=base,
         markdown=text,

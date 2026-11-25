@@ -37,7 +37,8 @@ CREATE TABLE IF NOT EXISTS fetch_cache (
   fetched_at     INTEGER,
   ttl_expires    INTEGER,
   content_type   TEXT,
-  html_gz        BLOB
+  html_gz        BLOB,
+  provenance_json TEXT
 );
 
 DROP TABLE IF EXISTS domain_strategy;
@@ -85,6 +86,7 @@ _PROBE_TTL_SECONDS = 30 * 86400
 _FETCH_CACHE_ADDED_COLUMNS: dict[str, str] = {
     "modified": "TEXT",
     "image": "TEXT",
+    "provenance_json": "TEXT",
 }
 
 
@@ -152,6 +154,8 @@ class Cache:
             if row["warnings_json"]
             else [],
         }
+        if row["provenance_json"]:
+            envelope["provenance"] = json.loads(row["provenance_json"])
         if row["failure_json"]:
             envelope["failure"] = json.loads(row["failure_json"])
         elif row["failure_reason"] and row["failure_reason"] != "ok":
@@ -182,8 +186,9 @@ class Cache:
                 url, final_url, canonical_url, title, byline, published, modified,
                 language, site_name, image, word_count, token_count, quality_json,
                 markdown, warnings_json, status, failure_reason,
-                failure_json, mode_used, fetched_at, ttl_expires, content_type, html_gz
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                failure_json, mode_used, fetched_at, ttl_expires, content_type, html_gz,
+                provenance_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 normalized,
@@ -213,6 +218,9 @@ class Cache:
                 ttl_expires,
                 envelope.get("content_type"),
                 envelope.get("html_gz"),
+                json.dumps(envelope["provenance"])
+                if envelope.get("provenance") is not None
+                else None,
             ),
         )
         self._conn.commit()

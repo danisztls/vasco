@@ -59,12 +59,14 @@ from vasco.adapters import (
 )
 from vasco.config import QualityCfg
 from vasco.converters import convert
+from vasco.envelope import SOURCE_ORIGIN
 from vasco.envelope import (
     base_envelope as _base_envelope,
 )
 from vasco.envelope import (
     failure_envelope as _failure_envelope,
 )
+from vasco.envelope import provenance as _provenance
 from vasco.envelope import (
     success_envelope as _success_envelope,
 )
@@ -673,6 +675,7 @@ async def _fetch_html_envelope(
                     "word_count": len((html or "").split()),
                     "quality": {},
                     "warnings": ["raw"],
+                    "provenance": _provenance(SOURCE_ORIGIN, "raw"),
                 },
                 token_count_estimate=io_mod.estimate_tokens(html or ""),
             )

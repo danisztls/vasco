@@ -17,6 +17,7 @@ import time
 from typing import Any
 
 from vasco import telemetry
+from vasco.envelope import SOURCE_ADAPTER
 from vasco.envelope import failure_envelope as _failure_envelope
 from vasco.envelope import now_epoch as _now_epoch
 from vasco.errors import FailureReason
@@ -199,6 +200,14 @@ def _finalize_adapter_envelope(
     the adapter registry loop, and shopify in `_fetch_one_body`."""
     envelope["url_requested"] = url
     envelope["url_canonical"] = normalized
+    if "failure" not in envelope:
+        # Name the adapter that structured the content, whatever `mode_used` the
+        # adapter stamped (some report the tier that fetched the page).
+        envelope["provenance"] = {
+            "source": SOURCE_ADAPTER,
+            "via": service,
+            "url": envelope.get("url_final") or url,
+        }
     if raw:
         envelope.setdefault("warnings", []).append(f"raw_unsupported_for_{service}")
     # Adapters bypass trafilatura entirely and put their payload in `quality.*`

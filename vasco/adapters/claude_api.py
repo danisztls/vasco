@@ -20,14 +20,20 @@ MODEL_ALIASES: dict[str, str] = {
     "haiku": "claude-haiku-5-5",
     "sonnet": "claude-sonnet-5-5",
     "opus": "claude-opus-5-5",
-    "fable": "claude-fable-5-1",
+    "fable": "claude-fable-5-2",
 }
 
 # Models whose safety classifiers can decline benign page content and that have a
 # server-side fallback. Haiku has none, so the parameter is withheld there and a
 # refusal goes to the next entry of the provider chain instead.
 _SERVER_FALLBACK_MODELS = frozenset(
-    {"claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5"}
+    {
+        "claude-fable-5-2",
+        "claude-fable-5-1",
+        "claude-opus-5-5",
+        "claude-opus-5",
+        "claude-sonnet-5-5",
+    }
 )
 _SERVER_FALLBACK_BETA = "server-side-fallback-2026-07-01"
 

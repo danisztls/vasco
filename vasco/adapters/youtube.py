@@ -374,10 +374,16 @@ async def _fetch_sponsorblock(video_id: str) -> list[dict[str, Any]] | None:
 
 
 def _select_language(
-    subs: dict[str, Any], auto: dict[str, Any]
+    subs: dict[str, Any], auto: dict[str, Any], video_lang: str | None = None
 ) -> tuple[str | None, bool]:
     """Prefer human subtitles (en → en-orig → any), then auto-captions
-    (*-orig → en → any). Returns (lang, is_auto).
+    (spoken-language *-orig → en → any). Returns (lang, is_auto).
+
+    A plain video has one ``*-orig`` auto track: the ASR of its spoken audio.
+    A video with YouTube's AI auto-dubbing has one ``*-orig`` per dubbed audio
+    track (``ar-orig``, ``bn-orig``, ``en-orig``, …, listed alphabetically), so
+    "first ``-orig``" picks a dub. ``video_lang`` (yt-dlp's ``language``, e.g.
+    ``en-US``) names the original audio and decides among them.
 
     yt-dlp lists ``live_chat`` (and ``rechat``) under ``subtitles``, but those
     are chat-replay tracks served only as JSON — not caption text. Selecting one
@@ -392,9 +398,16 @@ def _select_language(
     for lang in subs:
         return lang, False
     orig_keys = [k for k in auto if k.endswith("-orig")]
-    for lang in (*orig_keys, "en"):
-        if lang in auto:
-            return lang, True
+    prefs: list[str] = []
+    if video_lang:
+        prefs += [f"{video_lang}-orig", f"{video_lang.split('-')[0]}-orig"]
+    if len(orig_keys) == 1:
+        prefs.append(orig_keys[0])
+    prefs += ["en-orig", "en", *orig_keys]
+    by_lower = {k.lower(): k for k in auto}
+    for lang in prefs:
+        if lang.lower() in by_lower:
+            return by_lower[lang.lower()], True
     for lang in auto:
         return lang, True
     return None, False
@@ -542,7 +555,9 @@ async def _fetch_video(
     duration = info.get("duration")
 
     selected_lang, is_auto = _select_language(
-        info.get("subtitles") or {}, info.get("automatic_captions") or {}
+        info.get("subtitles") or {},
+        info.get("automatic_captions") or {},
+        info.get("language") or None,
     )
     if not selected_lang:
         # No captions — fall back to the description + chapters yt-dlp already

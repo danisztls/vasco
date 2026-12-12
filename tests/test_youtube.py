@@ -167,6 +167,17 @@ def test_select_language_falls_back_to_auto() -> None:
     assert youtube._select_language({}, {"fr-orig": [], "en": []}) == ("fr-orig", True)
 
 
+def test_select_language_picks_spoken_orig_among_auto_dubs() -> None:
+    """Auto-dubbed videos list one ``*-orig`` per dub track, alphabetically;
+    the first (``ar-orig``) is a dub, not the original audio (regression:
+    youtube.com/watch?v=HHfUhakiUfU summarized in Arabic)."""
+    auto = {"ar-orig": [], "bn-orig": [], "en-orig": [], "pt-orig": [], "en": []}
+    assert youtube._select_language({}, auto, "en-US") == ("en-orig", True)
+    assert youtube._select_language({}, auto, "pt") == ("pt-orig", True)
+    # Language unknown: several -orig tracks are ambiguous, so prefer English.
+    assert youtube._select_language({}, auto) == ("en-orig", True)
+
+
 def test_select_language_skips_live_chat_for_auto_captions() -> None:
     """``live_chat``/``rechat`` are JSON chat replays yt-dlp files under
     ``subtitles`` — they must not be picked as a transcript source, or

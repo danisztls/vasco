@@ -222,6 +222,29 @@ def test_languages_override() -> None:
     assert fetch.languages_override(yt, cfg, ("pt", "en")) is None
 
 
+def test_original_from_tracks_skips_dub_variants() -> None:
+    def track(variant: str | None) -> list[dict]:
+        q = f"&variant={variant}" if variant else ""
+        return [
+            {"ext": "vtt", "url": f"https://www.youtube.com/api/timedtext?kind=asr{q}"}
+        ]
+
+    dubbed = {
+        "ar-orig": track("timing-optimized"),
+        "en-orig": track("unified"),
+        "pt-orig": track("timing-optimized"),
+        "pt": track(None),
+    }
+    assert youtube._original_from_tracks(dubbed) == "en-orig"
+    assert youtube._original_from_tracks({"de-orig": track(None)}) == "de-orig"
+    # Ambiguous (no dub markers) or no -orig at all → unknown.
+    assert (
+        youtube._original_from_tracks({"a-orig": track(None), "b-orig": track(None)})
+        is None
+    )
+    assert youtube._original_from_tracks({"en": track(None)}) is None
+
+
 def test_select_language_skips_live_chat_for_auto_captions() -> None:
     """``live_chat``/``rechat`` are JSON chat replays yt-dlp files under
     ``subtitles`` — they must not be picked as a transcript source, or

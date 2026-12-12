@@ -270,6 +270,7 @@ def _ytdlp_base_opts(cfg: Any | None) -> dict[str, Any]:
     opts: dict[str, Any] = {
         "skip_download": True,
         "quiet": True,
+        "noprogress": True,  # subtitle download progress would corrupt CLI JSON on stdout
         "no_warnings": True,
         "extractor_retries": 0,
         "ignore_no_formats_error": True,
@@ -384,6 +385,26 @@ def preferred_languages(cfg: Any | None) -> tuple[str, ...]:
     return tuple(getattr(yt, "languages", ()) or ())
 
 
+def _original_from_tracks(auto: dict[str, Any]) -> str | None:
+    """The original-audio ``*-orig`` track's code, read from the tracks alone.
+
+    Fallback for when yt-dlp leaves ``language`` empty, which it does whenever
+    it gets no audio formats (e.g. with cookies, or an unsolved JS challenge).
+    On an auto-dubbed video every dub's ASR URL carries
+    ``variant=timing-optimized``; the original's doesn't (``unified``,
+    ``gemini`` or absent). Undocumented YouTube behaviour, so it only applies
+    when it singles out exactly one track.
+    """
+    originals = []
+    for code, formats in auto.items():
+        if not code.endswith("-orig"):
+            continue
+        urls = [f.get("url") or "" for f in formats or () if isinstance(f, dict)]
+        if not any("variant=timing-optimized" in u for u in urls):
+            originals.append(code)
+    return originals[0] if len(originals) == 1 else None
+
+
 def _select_language(
     subs: dict[str, Any],
     auto: dict[str, Any],
@@ -401,8 +422,9 @@ def _select_language(
     spoken-audio ASR (``*-orig``) beats YouTube's machine translation. Codes
     match on their base (``pt-BR`` ≡ ``pt``).
 
-    The original language is yt-dlp's ``language`` (*video_lang*, e.g.
-    ``en-US``); failing that, the lone ``*-orig`` track. A video with YouTube's
+    The original language is *video_lang*: yt-dlp's ``language`` (e.g.
+    ``en-US``), else ``_original_from_tracks``; failing both, the lone
+    ``*-orig`` track. A video with YouTube's
     AI auto-dubbing has one ``*-orig`` per dub (``ar-orig``, ``bn-orig``, …,
     alphabetical), so those can't stand in for it.
 
@@ -590,7 +612,8 @@ async def _fetch_video(
     selected_lang, is_auto = _select_language(
         info.get("subtitles") or {},
         info.get("automatic_captions") or {},
-        info.get("language") or None,
+        info.get("language")
+        or _original_from_tracks(info.get("automatic_captions") or {}),
         preferred_languages(cfg),
     )
     if not selected_lang:

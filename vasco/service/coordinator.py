@@ -40,10 +40,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Sequence
 from typing import Any
 
 from vasco import urls as _urls
 from vasco.fetch import fetch_one as _fetch_one
+from vasco.fetch import languages_override as _languages_override
 
 log = logging.getLogger(__name__)
 
@@ -139,6 +141,7 @@ class Coordinator:
         use_cache: bool = True,
         refresh: bool = False,
         raw: bool = False,
+        languages: Sequence[str] | None = None,
     ) -> dict[str, Any]:
         kw = {
             "mode": mode,
@@ -146,6 +149,7 @@ class Coordinator:
             "use_cache": use_cache,
             "refresh": refresh,
             "raw": raw,
+            "languages": tuple(languages) if languages is not None else None,
         }
         if not self._single_flight:
             return await self._run(url, **kw)
@@ -158,6 +162,7 @@ class Coordinator:
             bool(raw),
             bool(refresh),
             bool(use_cache),
+            kw["languages"],
         )
         task = self._inflight.get(key)
         if task is None:
@@ -176,6 +181,7 @@ class Coordinator:
         use_cache: bool,
         refresh: bool,
         raw: bool,
+        languages: Sequence[str] | None,
     ) -> dict[str, Any]:
         kw = {
             "mode": mode,
@@ -183,7 +189,11 @@ class Coordinator:
             "use_cache": use_cache,
             "refresh": refresh,
             "raw": raw,
+            "languages": languages,
         }
+        # An override fetch bypasses the cache, so it is never a cache hit.
+        if _languages_override(url, self._cfg, languages) is not None:
+            use_cache = False
         # Pacing only matters for fetches that will hit the network — a cache hit
         # does no I/O, so it skips the queue entirely.
         pace = (self._limiter.enabled or self._concurrency.enabled) and not (
@@ -211,6 +221,7 @@ class Coordinator:
         use_cache: bool,
         refresh: bool,
         raw: bool,
+        languages: Sequence[str] | None,
     ) -> dict[str, Any]:
         return await _fetch_one(
             url,
@@ -221,6 +232,7 @@ class Coordinator:
             raw=raw,
             cache=self._cache,
             cfg=self._cfg,
+            languages=languages,
         )
 
     def _is_cache_hit(self, url: str, *, use_cache: bool, refresh: bool) -> bool:

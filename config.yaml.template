@@ -162,6 +162,10 @@
 #                              # challenge solver (needs deno/a JS runtime on PATH).
 #                              # Fetches+runs solver code from GitHub — see caveats.
 #     max_videos: 50           # cap on videos listed for a channel/playlist/search URL
+#     languages: []            # preferred transcript languages, e.g. [en, pt] (order matters):
+#                              # original language if listed > first listed language with a
+#                              # track > original. [] = original language. Per-request
+#                              # override: `--lang` (CLI), `languages` (MCP / daemon).
 #   wikimedia:                  # "" = anonymous free REST API (all langs, no cap)
 #     username: ""             # Wikimedia Enterprise account (or VASCO_ADAPTERS_WIKIMEDIA_USERNAME)
 #     password: ""             # (or VASCO_ADAPTERS_WIKIMEDIA_PASSWORD)

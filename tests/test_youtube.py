@@ -178,6 +178,50 @@ def test_select_language_picks_spoken_orig_among_auto_dubs() -> None:
     assert youtube._select_language({}, auto) == ("en-orig", True)
 
 
+def test_select_language_original_wins_when_preferred() -> None:
+    subs = {"pt": []}
+    auto = {"en-orig": [], "pt": []}
+    assert youtube._select_language(subs, auto, "en", ["pt", "en"]) == (
+        "en-orig",
+        True,
+    )
+
+
+def test_select_language_preferred_list_order_decides() -> None:
+    """Original not preferred: the first listed language with any track wins,
+    even over a human subtitle in a later-listed language."""
+    subs = {"es": []}
+    auto = {"en-orig": [], "pt": [], "es": []}
+    assert youtube._select_language(subs, auto, "en", ["pt", "es"]) == ("pt", True)
+    assert youtube._select_language(subs, auto, "en", ["es", "pt"]) == ("es", False)
+
+
+def test_select_language_falls_back_to_original() -> None:
+    auto = {"ja-orig": [], "en": []}
+    assert youtube._select_language({}, auto, "ja", ["pt"]) == ("ja-orig", True)
+    # No preference at all: original language, not English.
+    assert youtube._select_language({"en": []}, auto, "ja") == ("ja-orig", True)
+
+
+def test_select_language_matches_on_base_code() -> None:
+    auto = {"de-orig": [], "pt": []}
+    assert youtube._select_language({}, auto, "de-DE", ["pt-BR"]) == ("pt", True)
+    assert youtube._select_language({}, auto, "de-DE", ["DE"]) == ("de-orig", True)
+
+
+def test_languages_override() -> None:
+    from vasco import fetch
+    from vasco.config import Config
+
+    yt = "https://www.youtube.com/watch?v=abc"
+    assert fetch.languages_override("https://example.com/", None, ["en"]) is None
+    assert fetch.languages_override(yt, None, None) is None
+    assert fetch.languages_override(yt, None, []) is None  # equals default ()
+    cfg = fetch.languages_override(yt, Config(), ["pt", "en"])
+    assert cfg.adapters.youtube.languages == ("pt", "en")
+    assert fetch.languages_override(yt, cfg, ("pt", "en")) is None
+
+
 def test_select_language_skips_live_chat_for_auto_captions() -> None:
     """``live_chat``/``rechat`` are JSON chat replays yt-dlp files under
     ``subtitles`` — they must not be picked as a transcript source, or

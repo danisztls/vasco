@@ -196,6 +196,7 @@ async def _run_fetch_many(
     is_human: bool,
     cache: Any | None,
     cfg: Config,
+    languages: list[str] | None = None,
 ) -> None:
     from vasco import fetch as _fetch
     from vasco import io as _io
@@ -219,6 +220,7 @@ async def _run_fetch_many(
         raw=raw,
         cache=cache,
         cfg=cfg,
+        languages=languages,
     ):
         if "failure" in env:
             _telemetry.record_failure(cfg, "fetch_many", env)
@@ -273,6 +275,15 @@ def fetch(
     concat: Annotated[
         bool, typer.Option("--concat", help="Concatenate markdown for multi-URL.")
     ] = False,
+    lang: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--lang",
+            help="Preferred YouTube transcript language, most preferred first "
+            "(repeat or comma-separate: --lang en,pt). Overrides "
+            "adapters.youtube.languages; skips the cache for YouTube URLs.",
+        ),
+    ] = None,
     human: HumanOpt = False,
 ) -> None:
     """Fetch one or more URLs and emit envelopes."""
@@ -288,6 +299,11 @@ def fetch(
     workers_n = workers if workers is not None else cfg.fetch.workers
     use_cache = not no_cache
     cache = _open_cache(cfg) if use_cache else None
+    languages = (
+        [code.strip() for item in lang for code in item.split(",") if code.strip()]
+        if lang
+        else None
+    )
 
     try:
         if len(urls) == 1:
@@ -302,6 +318,7 @@ def fetch(
                     raw=raw,
                     cache=cache,
                     cfg=cfg,
+                    languages=languages,
                 )
             )
             if "failure" in env:
@@ -333,6 +350,7 @@ def fetch(
                 is_human=is_human,
                 cache=cache,
                 cfg=cfg,
+                languages=languages,
             )
         )
     finally:

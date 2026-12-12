@@ -44,7 +44,7 @@ log = logging.getLogger(__name__)
 
 # Per-op kwarg whitelists: an untrusted request can only set known parameters,
 # never inject arbitrary kwargs into the pipeline functions.
-_FETCH_KEYS = ("mode", "deadline", "use_cache", "refresh", "raw")
+_FETCH_KEYS = ("mode", "deadline", "use_cache", "refresh", "raw", "languages")
 _EXTRACT_KEYS = (
     "query",
     "top",

@@ -106,6 +106,10 @@ class YouTubeCfg:
     # Cap on videos listed for a channel/playlist/search URL. Flat extraction
     # stops after this many entries (yt-dlp `playlistend`).
     max_videos: int = 50
+    # Preferred transcript languages, most preferred first (e.g. ("en", "pt")).
+    # The original language wins when listed; otherwise the first listed
+    # language with a track; otherwise the original. () = original language.
+    languages: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

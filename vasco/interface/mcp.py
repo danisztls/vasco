@@ -205,7 +205,10 @@ def _fetch_success_fields(env: dict[str, Any]) -> dict[str, Any]:
         "to omit the content: `markdown` and the structured lists in `quality` "
         "such as adapter products (useful when triaging many URLs before "
         "deciding what to read in full). To get an LLM answer/summary over a "
-        "page instead of its full text, use the `answer` tool."
+        "page instead of its full text, use the `answer` tool. For YouTube, "
+        "`languages` lists preferred transcript languages, most preferred "
+        'first (e.g. ["en", "pt"]); the video\'s original language wins '
+        "when listed."
     ),
 )
 async def fetch(
@@ -215,6 +218,7 @@ async def fetch(
     refresh: bool = False,
     raw: bool = False,
     metadata_only: bool = False,
+    languages: list[str] | None = None,
 ) -> dict[str, Any]:
     async def _local() -> dict[str, Any]:
         return await _fetch.fetch_one(
@@ -225,6 +229,7 @@ async def fetch(
             raw=raw,
             cache=_cache,
             cfg=_cfg,
+            languages=languages,
         )
 
     envelope = await _service_client.request_or(
@@ -235,6 +240,7 @@ async def fetch(
             "deadline": deadline,
             "refresh": refresh,
             "raw": raw,
+            "languages": languages,
         },
         local=_local,
     )
@@ -266,6 +272,7 @@ async def fetch_many(
     deadline: float = 30.0,
     refresh: bool = False,
     metadata_only: bool = True,
+    languages: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     async def _local() -> list[dict[str, Any]]:
         return [
@@ -278,6 +285,7 @@ async def fetch_many(
                 refresh=refresh,
                 cache=_cache,
                 cfg=_cfg,
+                languages=languages,
             )
         ]
 
@@ -290,6 +298,7 @@ async def fetch_many(
             "deadline": deadline,
             "refresh": refresh,
             "metadata_only": metadata_only,
+            "languages": languages,
         },
         local=_local,
     )

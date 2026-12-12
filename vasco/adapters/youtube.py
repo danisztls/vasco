@@ -373,17 +373,38 @@ async def _fetch_sponsorblock(video_id: str) -> list[dict[str, Any]] | None:
 # ---------------------------------------------------------------------------
 
 
-def _select_language(
-    subs: dict[str, Any], auto: dict[str, Any], video_lang: str | None = None
-) -> tuple[str | None, bool]:
-    """Prefer human subtitles (en → en-orig → any), then auto-captions
-    (spoken-language *-orig → en → any). Returns (lang, is_auto).
+def _lang_base(code: str) -> str:
+    """``en-US`` / ``en-orig`` / ``EN`` → ``en``: the comparison key for codes."""
+    return code.lower().removesuffix("-orig").split("-")[0]
 
-    A plain video has one ``*-orig`` auto track: the ASR of its spoken audio.
-    A video with YouTube's AI auto-dubbing has one ``*-orig`` per dubbed audio
-    track (``ar-orig``, ``bn-orig``, ``en-orig``, …, listed alphabetically), so
-    "first ``-orig``" picks a dub. ``video_lang`` (yt-dlp's ``language``, e.g.
-    ``en-US``) names the original audio and decides among them.
+
+def preferred_languages(cfg: Any | None) -> tuple[str, ...]:
+    """``adapters.youtube.languages`` from *cfg*, or ``()`` when unset."""
+    yt = getattr(getattr(cfg, "adapters", None), "youtube", None)
+    return tuple(getattr(yt, "languages", ()) or ())
+
+
+def _select_language(
+    subs: dict[str, Any],
+    auto: dict[str, Any],
+    video_lang: str | None = None,
+    preferred: tuple[str, ...] | list[str] = (),
+) -> tuple[str | None, bool]:
+    """Pick the caption track to transcribe. Returns ``(lang, is_auto)``.
+
+    Order:
+      1. the video's original language, if it is in *preferred*;
+      2. each other *preferred* language, in list order;
+      3. the original language;
+      4. anything left (English first when the original is unknown).
+    Within one language a human subtitle beats an auto-caption, and the
+    spoken-audio ASR (``*-orig``) beats YouTube's machine translation. Codes
+    match on their base (``pt-BR`` ≡ ``pt``).
+
+    The original language is yt-dlp's ``language`` (*video_lang*, e.g.
+    ``en-US``); failing that, the lone ``*-orig`` track. A video with YouTube's
+    AI auto-dubbing has one ``*-orig`` per dub (``ar-orig``, ``bn-orig``, …,
+    alphabetical), so those can't stand in for it.
 
     yt-dlp lists ``live_chat`` (and ``rechat``) under ``subtitles``, but those
     are chat-replay tracks served only as JSON — not caption text. Selecting one
@@ -392,23 +413,35 @@ def _select_language(
     with *only* a chat replay falls through to its real auto-captions.
     """
     subs = {k: v for k, v in subs.items() if k not in _NON_CAPTION_SUBS}
-    for lang in ("en", "en-orig"):
-        if lang in subs:
-            return lang, False
+    orig_auto = [k for k in auto if k.endswith("-orig")]
+    translated = [k for k in auto if not k.endswith("-orig")]
+    if video_lang:
+        original: str | None = _lang_base(video_lang)
+    elif len(orig_auto) == 1:
+        original = _lang_base(orig_auto[0])
+    else:
+        original = None
+
+    def track(base: str) -> tuple[str | None, bool]:
+        for keys, is_auto in ((subs, False), (orig_auto, True), (translated, True)):
+            for k in keys:
+                if _lang_base(k) == base:
+                    return k, is_auto
+        return None, False
+
+    prefs = list(dict.fromkeys(_lang_base(p) for p in preferred if p))
+    order = [original] if original in prefs else []
+    order += [p for p in prefs if p != original]
+    if original:
+        order.append(original)
+    order.append("en")
+    for base in order:
+        lang, is_auto = track(base)
+        if lang:
+            return lang, is_auto
     for lang in subs:
         return lang, False
-    orig_keys = [k for k in auto if k.endswith("-orig")]
-    prefs: list[str] = []
-    if video_lang:
-        prefs += [f"{video_lang}-orig", f"{video_lang.split('-')[0]}-orig"]
-    if len(orig_keys) == 1:
-        prefs.append(orig_keys[0])
-    prefs += ["en-orig", "en", *orig_keys]
-    by_lower = {k.lower(): k for k in auto}
-    for lang in prefs:
-        if lang.lower() in by_lower:
-            return by_lower[lang.lower()], True
-    for lang in auto:
+    for lang in (*orig_auto, *translated):
         return lang, True
     return None, False
 
@@ -558,6 +591,7 @@ async def _fetch_video(
         info.get("subtitles") or {},
         info.get("automatic_captions") or {},
         info.get("language") or None,
+        preferred_languages(cfg),
     )
     if not selected_lang:
         # No captions — fall back to the description + chapters yt-dlp already

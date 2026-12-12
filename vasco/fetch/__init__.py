@@ -25,8 +25,9 @@ test/adapter `vasco.fetch.X` contract keeps working:
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from typing import Any, NamedTuple
 
 try:  # pragma: no cover - httpx is an optional dep at import time.
@@ -57,7 +58,7 @@ from vasco.adapters import (
     wikimedia,
     youtube,
 )
-from vasco.config import QualityCfg
+from vasco.config import Config, QualityCfg
 from vasco.converters import convert
 from vasco.envelope import SOURCE_EXTRACTED, SOURCE_ORIGIN
 from vasco.envelope import (
@@ -237,6 +238,28 @@ def _adapter_routes() -> tuple[_AdapterRoute, ...]:
 # ---------------------------------------------------------------------------
 
 
+def languages_override(
+    url: str, cfg: Any | None, languages: Sequence[str] | None
+) -> Any | None:
+    """A copy of *cfg* with ``adapters.youtube.languages`` set to a per-request
+    *languages*, or None when it changes nothing (not a YouTube URL, or the
+    list equals the configured one).
+
+    The cache is keyed by URL alone, so a fetch run under an override must not
+    read or write it: callers pair a non-None result with ``use_cache=False``.
+    """
+    if languages is None or not youtube.is_youtube_url(url):
+        return None
+    langs = tuple(languages)
+    if langs == youtube.preferred_languages(cfg):
+        return None
+    base = cfg if cfg is not None else Config()
+    yt = dataclasses.replace(base.adapters.youtube, languages=langs)
+    return dataclasses.replace(
+        base, adapters=dataclasses.replace(base.adapters, youtube=yt)
+    )
+
+
 async def _fetch_one_inner(
     url: str,
     *,
@@ -247,6 +270,7 @@ async def _fetch_one_inner(
     raw: bool,
     cache: Any | None,
     cfg: Any | None,
+    languages: Sequence[str] | None = None,
 ) -> tuple[dict[str, Any], bool]:
     """Single-URL fetch returning (envelope, browser_started).
 
@@ -259,6 +283,9 @@ async def _fetch_one_inner(
     in ms, plus attempts and escalated_from). See `_stamp_phases`.
     """
     started = time.monotonic()
+    override = languages_override(url, cfg, languages)
+    if override is not None:
+        cfg, use_cache = override, False
     envelope, browser_started, phases = await _fetch_one_body(
         url,
         mode=mode,
@@ -825,8 +852,12 @@ async def fetch_one(
     raw: bool = False,
     cache: Any | None = None,
     cfg: Any | None = None,
+    languages: Sequence[str] | None = None,
 ) -> dict[str, Any]:
-    """Fetch one URL and return an envelope (success or failure)."""
+    """Fetch one URL and return an envelope (success or failure).
+
+    *languages* overrides ``adapters.youtube.languages`` (preferred transcript
+    languages) for this request; such a fetch bypasses the cache."""
     envelope, browser_started = await _fetch_one_inner(
         url,
         mode=mode,
@@ -836,6 +867,7 @@ async def fetch_one(
         raw=raw,
         cache=cache,
         cfg=cfg,
+        languages=languages,
     )
     if browser_started:
         with contextlib.suppress(Exception):
@@ -854,6 +886,7 @@ async def fetch_many(
     raw: bool = False,
     cache: Any | None = None,
     cfg: Any | None = None,
+    languages: Sequence[str] | None = None,
 ) -> AsyncIterator[dict[str, Any]]:
     """Yield envelopes as they complete (not in input order).
 
@@ -878,6 +911,7 @@ async def fetch_many(
                 raw=raw,
                 cache=cache,
                 cfg=cfg,
+                languages=languages,
             )
             if started:
                 any_browser = True

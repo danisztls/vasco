@@ -1,0 +1,3 @@
+# The id of an empty, anonymous cart, from a shop's public /cart.js
+5ada0b8d06aead1ef68a09da12abe99b7bb0701b:tests/fixtures/shopify/cart.json:generic-api-key:1
+b9ff5c665941ecd6ef2d9a2349c3bfe8bd9a81db:tests/fixtures/shopify/cart.json:generic-api-key:1

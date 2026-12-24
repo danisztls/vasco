@@ -98,6 +98,8 @@ Vasco — CLI for AI web research. Python 3.12+, managed with `uv`.
 
 ## Testing
 
+- **A test comes out of a real bug**: one that was debugged and fixed and could come back, named in the test's title, docstring or a comment. Beside those the suite keeps a core: the integration tests, the cache round-trip, and the bot-detect and adapter parsing fixtures. Don't test features or hunches ahead, and extend an existing test before adding one.
+- **Every test justifies its cost.** Delete one whose reason no longer holds, that another test already covers, or that only checks a default, a mock's wiring or rendered wording. No real sleeps and no network: skew the clock (`_SkewedClock` in `tests/test_escalation.py`) or shorten the interval, and stub the seam.
 - Per-module unit tests in `tests/test_<module>.py`.
 - **Cross-module integration tests** in `tests/test_fetch_integration.py` use a real `Cache` (sqlite in `tmp_path`) and stub only the network seam — `monkeypatch.setattr(core_mod, "_http_fetch"/"_browser_fetch", …)` where `core_mod = vasco.fetch.core` (the seam lives in `fetch.core`, re-exported from `vasco.fetch` for reads). Add to that file when fixing bugs that span modules — those are exactly the bugs unit tests with mocks per layer miss.
 - Bot-detect tests are fixture-driven from `tests/fixtures/*.html`. Add a new fixture for any new failure signature.

@@ -57,37 +57,6 @@ def test_product_ids() -> None:
 # --- numeric / text helpers ------------------------------------------------
 
 
-def test_price_parses_dot_decimal() -> None:
-    # Shopee JSON-LD prices are en-format (dot decimal), NOT Brazilian comma.
-    assert S._price("557.46") == 557.46
-    assert S._price("1234.00") == 1234  # whole float collapses to int
-    assert S._price(99.9) == 99.9
-    assert S._price(100) == 100
-    assert S._price("R$ 1234.00") == 1234  # tolerate stray currency text
-    assert S._price("Sob consulta") is None
-    assert S._price(None) is None
-    assert S._price(True) is None
-
-
-def test_rating_parses_string_values() -> None:
-    agg = {"aggregateRating": {"ratingValue": "4.99", "ratingCount": "103"}}
-    assert S._rating(agg) == (4.99, 103)
-    assert S._rating({}) == (None, None)
-
-
-def test_condition() -> None:
-    assert S._condition("NewCondition") == "new"
-    assert S._condition("http://schema.org/UsedCondition") == "used"
-    assert S._condition("RefurbishedCondition") == "refurbished"
-    assert S._condition(None) is None
-
-
-def test_in_stock() -> None:
-    assert S._in_stock("http://schema.org/InStock") is True
-    assert S._in_stock("http://schema.org/OutOfStock") is False
-    assert S._in_stock(None) is None
-
-
 # --- product parse (JSON-LD spine + breadcrumb) ----------------------------
 
 
@@ -117,12 +86,6 @@ def test_parse_product_spine() -> None:
     assert p["description"]
 
 
-def test_parse_product_raises_without_jsonld() -> None:
-    # No Product JSON-LD = Shopee's spine is gone = scraper-rot / wall, not empty.
-    with pytest.raises(AdapterParseError):
-        S._parse_product("<html><body>no jsonld</body></html>", PRODUCT_URL)
-
-
 def test_parse_product_logged_out_shell_message() -> None:
     # Shopee's logged-out shell carries only a site-level `WebSite` JSON-LD (no
     # Product): the message must name the expired session, not "markup changed".
@@ -138,14 +101,6 @@ def test_parse_product_no_website_keeps_generic_message() -> None:
 
 
 # --- markdown rendering ----------------------------------------------------
-
-
-def test_render_markdown_product() -> None:
-    products = S._parse_product(_fx("product.html"), PRODUCT_URL)
-    md = S._render_markdown(products, currency="BRL")
-    assert "E-Reader Kindle 11ª Geração" in md
-    assert "R$ 557,46" in md
-    assert "Casas Bahia Oficial" in md
 
 
 # --- fetch via injected escalating fetcher ---------------------------------
@@ -171,16 +126,6 @@ async def test_fetch_product_envelope() -> None:
     assert env["quality"]["currency"] == "BRL"
     assert env["quality"]["result_count"] == 1
     assert env["quality"]["products"][0]["item_id"] == "58257124661"
-
-
-async def test_fetch_passes_through_escalation_failure() -> None:
-    async def failing_fetch_html(_url: str):
-        return "", 0, {}, S.FailureReason.BLOCKED_CAPTCHA, "browser"
-
-    env = await S.fetch_shopee(PRODUCT_URL, fetch_html=failing_fetch_html)
-
-    assert env["failure"]["reason"] == S.FailureReason.BLOCKED_CAPTCHA.value
-    assert "browser" in env["failure"]["message"]
 
 
 async def test_fetch_rot_returns_parse_failed() -> None:

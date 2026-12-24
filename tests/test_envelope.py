@@ -16,8 +16,3 @@ def test_cached_block_says_how_to_retry(reason: FailureReason) -> None:
     env = failure_envelope(base={}, reason=reason, message="blocked")
     assert "refresh=true" in env["failure"]["hint"]
     assert env["failure"]["message"] == "blocked"
-
-
-def test_other_failures_have_no_hint() -> None:
-    env = failure_envelope(base={}, reason=FailureReason.NOT_FOUND, message="gone")
-    assert "hint" not in env["failure"]

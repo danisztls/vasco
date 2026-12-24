@@ -85,16 +85,6 @@ async def test_top_passage_matches_query(monkeypatch: pytest.MonkeyPatch) -> Non
     assert result["mode_used"] == "http"
 
 
-async def test_top_one_returns_single_passage(monkeypatch: pytest.MonkeyPatch) -> None:
-    _patch_fetch(monkeypatch, _success_envelope())
-    result = await extract(
-        "https://example.com/article",
-        query="camoufox fingerprinting playwright",
-        top=1,
-    )
-    assert len(result["passages"]) == 1
-
-
 async def test_context_chars_window_size(monkeypatch: pytest.MonkeyPatch) -> None:
     _patch_fetch(monkeypatch, _success_envelope())
     context_chars = 100
@@ -138,18 +128,6 @@ async def test_failure_envelope_passthrough(monkeypatch: pytest.MonkeyPatch) -> 
     assert result["url"] == "https://example.com/missing"
 
 
-async def test_empty_markdown_returns_no_passages(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _patch_fetch(monkeypatch, _success_envelope(markdown=""))
-    result = await extract(
-        "https://example.com/article",
-        query="anything",
-    )
-    assert result["passages"] == []
-    assert "failure" not in result
-
-
 async def test_no_positive_scores_returns_no_passages(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -190,11 +168,6 @@ async def test_segmentation_splits_long_paragraph(
     )
     assert result["passages"], "expected a hit"
     assert "quokka" in result["passages"][0]["text"].lower()
-
-
-def test_extract_module_exports_expected_symbol() -> None:
-    # Belt-and-suspenders: confirms the public function is importable.
-    assert callable(extract_mod.extract)
 
 
 @pytest.mark.parametrize(

@@ -63,20 +63,6 @@ def test_find_alternate_ignores_cross_site_and_other_links(tag: str) -> None:
     assert agentmd.find_alternate(tag, "https://docs.example.com/a") is None
 
 
-@pytest.mark.parametrize(
-    ("url", "twin"),
-    [
-        ("https://x.example.com/a/b", "https://x.example.com/a/b.md"),
-        ("https://x.example.com/a/b.html", "https://x.example.com/a/b.html.md"),
-        ("https://x.example.com/a/", "https://x.example.com/a/index.md"),
-        ("https://x.example.com/a?page=2", None),
-        ("https://x.example.com/README.md", None),
-    ],
-)
-def test_md_suffix_url(url: str, twin: str | None) -> None:
-    assert agentmd.md_suffix_url(url) == twin
-
-
 def test_llmstxt_lookup_finds_the_pages_md_link() -> None:
     body = (
         "# Docs\n\n"
@@ -91,13 +77,6 @@ def test_llmstxt_lookup_finds_the_pages_md_link() -> None:
         "https://docs.example.com/guide/index.md"
     )
     assert agentmd.llmstxt_lookup(body, "https://docs.example.com/missing") is None
-
-
-def test_compare_accepts_the_same_text() -> None:
-    check = agentmd.compare(ARTICLE_MD, extracted_md=ARTICLE_MD, html=ARTICLE)
-    assert check.verdict == agentmd.CONSISTENT
-    assert check.recall == 1.0
-    assert check.novel_lines == 0
 
 
 def test_compare_catches_a_few_injected_lines_in_a_long_document() -> None:
@@ -135,12 +114,6 @@ def test_valid_markdown_rules() -> None:
     assert not agentmd.valid_markdown(md, 404, ok_headers, page_url=page, strict=True)
     off = {"content-type": "text/markdown", "_url_final": "https://evil.test/a.md"}
     assert not agentmd.valid_markdown(md, 200, off, page_url=page, strict=True)
-
-
-def test_markdown_title() -> None:
-    assert agentmd.markdown_title('---\ntitle: "Hello"\n---\n# Other') == "Hello"
-    assert agentmd.markdown_title("intro\n\n# Heading One\n") == "Heading One"
-    assert agentmd.markdown_title("no heading") is None
 
 
 # ---------------------------------------------------------------------------

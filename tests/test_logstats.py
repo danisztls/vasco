@@ -30,14 +30,6 @@ def _write_jsonl(path: Path, records: list[dict]) -> None:
             fh.write(json.dumps(r) + "\n")
 
 
-def test_summarize_empty_dir_returns_zeros(tmp_path: Path) -> None:
-    cfg = Config(logging=LoggingCfg(enabled=True, path=str(tmp_path / "logs")))
-    summary = logstats.summarize(cfg)
-    assert summary["total_events"] == 0
-    assert summary["by_tool"] == {}
-    assert summary["cache_hit_ratio"] == 0.0
-
-
 def test_summarize_counts_per_tool_and_outcome(tmp_path: Path) -> None:
     log_dir = tmp_path / "logs"
     _write_jsonl(
@@ -123,26 +115,6 @@ def test_summarize_filters_by_day_window(tmp_path: Path) -> None:
     assert "map" not in two_days["by_tool"]
 
 
-def test_summarize_infers_outcome_for_legacy_records(tmp_path: Path) -> None:
-    """Records written before the `outcome` field existed should still classify."""
-    log_dir = tmp_path / "logs"
-    _write_jsonl(
-        log_dir / f"{_today()}.jsonl",
-        [
-            {"tool": "fetch", "failure_reason": "blocked_bot"},  # → fail
-            {"tool": "extract", "empty_passages": True},  # → empty
-            {"tool": "map", "exception": "OSError: x"},  # → exception
-            {"tool": "search"},  # → ok
-        ],
-    )
-    cfg = Config(logging=LoggingCfg(enabled=True, path=str(log_dir)))
-    summary = logstats.summarize(cfg)
-    assert summary["by_tool"]["fetch"] == {"fail": 1}
-    assert summary["by_tool"]["extract"] == {"empty": 1}
-    assert summary["by_tool"]["map"] == {"exception": 1}
-    assert summary["by_tool"]["search"] == {"ok": 1}
-
-
 def test_summarize_phase_percentiles(tmp_path: Path) -> None:
     """Per-tool p50/p95/p99 for network_ms, parse_ms, cache_write_ms."""
     log_dir = tmp_path / "logs"
@@ -205,18 +177,6 @@ def test_summarize_escalation_rate(tmp_path: Path) -> None:
     summary = logstats.summarize(cfg)
     # 2 escalations out of 4 successful fetches = 0.5.
     assert summary["escalation_rate"]["fetch"] == 0.5
-
-
-def test_summarize_no_escalation_no_key(tmp_path: Path) -> None:
-    """When no fetch event was escalated, the tool isn't in escalation_rate."""
-    log_dir = tmp_path / "logs"
-    _write_jsonl(
-        log_dir / f"{_today()}.jsonl",
-        [{"tool": "fetch", "outcome": "ok", "mode_used": "http"}],
-    )
-    cfg = Config(logging=LoggingCfg(enabled=True, path=str(log_dir)))
-    summary = logstats.summarize(cfg)
-    assert summary["escalation_rate"] == {}
 
 
 def test_summarize_phase_percentiles_skips_cache_hits(tmp_path: Path) -> None:

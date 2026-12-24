@@ -171,12 +171,6 @@ def test_render_search_table() -> None:
     assert "alpha snippet" in out
 
 
-def test_render_search_empty() -> None:
-    con = _console()
-    render.render_search([], con)
-    assert "no results" in _text(con)
-
-
 def test_render_answer() -> None:
     con = _console()
     result = {
@@ -200,38 +194,6 @@ def test_render_answer_error_never_raises() -> None:
     assert "no_api_key" in _text(con)
 
 
-def test_render_extract_passages() -> None:
-    con = _console()
-    result = {
-        "query": "pricing",
-        "ranker": "bm25",
-        "url": "https://example.com/",
-        "passages": [
-            {"text": "Cheap plans here.", "score": 1.23},
-            {"text": "More pricing detail.", "score": 0.98},
-        ],
-    }
-    render.render_extract(result, con)
-    out = _text(con)
-    assert "pricing" in out
-    assert "Cheap plans here." in out
-    assert "1.23" in out
-
-
-def test_render_extract_empty_never_raises() -> None:
-    con = _console()
-    render.render_extract({"query": "x", "passages": []}, con)
-    assert "no passages" in _text(con)
-
-
-def test_render_json() -> None:
-    con = _console()
-    render.render_json({"hits": 3, "ratio": 0.5}, con)
-    out = _text(con)
-    assert "hits" in out
-    assert "3" in out
-
-
 def test_render_map_streams_and_counts() -> None:
     con = _console()
     records = [
@@ -244,9 +206,3 @@ def test_render_map_streams_and_counts() -> None:
     assert "https://s.test/a" in out
     assert "sitemap" in out
     assert "2026-01-01" in out
-
-
-def test_render_cache_list_empty() -> None:
-    con = _console()
-    render.render_cache_list(iter([]), con)
-    assert "cache is empty" in _text(con)

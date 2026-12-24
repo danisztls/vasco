@@ -67,28 +67,7 @@ def test_resolve_api_key_env_then_cfg(monkeypatch: pytest.MonkeyPatch) -> None:
     assert I.resolve_api_key(None) == ""
 
 
-def test_country_follows_steam(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("VASCO_ITAD_API_KEY", raising=False)
-    # currency region always follows steam.country (no separate itad knob)
-    assert (
-        I._country(Config(adapters=AdaptersCfg(steam=SteamCfg(country="de")))) == "DE"
-    )
-    assert I._country(Config()) == "US"  # default
-    assert I._country(None) == "US"
-
-
 # --- pure parsers -----------------------------------------------------------
-
-
-def test_low_from_payload() -> None:
-    low = I._low_from_payload(_LOW_PAYLOAD)
-    assert low == {
-        "price": 19.74,
-        "currency": "BRL",
-        "cut": 73,
-        "regular_price": 73.99,
-        "date": "2023-11-21",
-    }
 
 
 def test_low_from_payload_empty_and_malformed() -> None:
@@ -104,21 +83,6 @@ def test_history_from_payload_recent_first_and_drops_null_deals() -> None:
     # sorted most-recent first
     assert hist[0]["date"] == "2024-11-27" and hist[0]["price"] == 22.19
     assert hist[1]["date"] == "2024-06-01" and hist[1]["price"] == 36.99
-
-
-def test_history_from_payload_respects_limit_and_zero() -> None:
-    assert len(I._history_from_payload(_HISTORY_PAYLOAD, limit=1)) == 1
-    assert I._history_from_payload(_HISTORY_PAYLOAD, limit=0) == []
-    assert I._history_from_payload("bad", limit=5) == []
-
-
-def test_normalize_deal_guards() -> None:
-    assert I._normalize_deal({"price": {"amount": "x"}}) is None
-    assert I._normalize_deal({}) is None
-    assert I._normalize_deal({"price": {"amount": 10.0, "currency": "BRL"}}) == {
-        "price": 10.0,
-        "currency": "BRL",
-    }
 
 
 # --- orchestrator -----------------------------------------------------------

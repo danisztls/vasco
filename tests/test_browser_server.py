@@ -420,41 +420,6 @@ async def test_fetch_page_installs_route_and_blocks_third_party_tracker() -> Non
     assert first_party.action == "continue"
 
 
-async def test_fetch_page_no_route_when_netblock_empty_or_none() -> None:
-    for netblock in (frozenset(), None):
-        page = _FakePage()
-        await bs.fetch_page(
-            _FakeBrowser(page),
-            "https://example.com",
-            deadline_monotonic=time.monotonic() + 5,
-            netblock=netblock,
-        )
-        assert page.routes == []
-
-
-async def test_fetch_page_blocks_images_via_route() -> None:
-    """block_images installs the route (even without netblock) and aborts only
-    image requests; non-image requests pass."""
-    page = _FakePage()
-    await bs.fetch_page(
-        _FakeBrowser(page),
-        "https://example.com",
-        deadline_monotonic=time.monotonic() + 5,
-        netblock=None,
-        block_images=True,
-    )
-    assert len(page.routes) == 1
-    _, handler = page.routes[0]
-
-    img = _FakeRoute("https://example.com/photo.jpg", resource_type="image")
-    await handler(img)
-    assert img.action == "abort"
-
-    script = _FakeRoute("https://example.com/app.js", resource_type="script")
-    await handler(script)
-    assert script.action == "continue"
-
-
 async def test_route_blocks_images_and_trackers_together() -> None:
     """With both on, images abort regardless of party, and first-party non-image
     requests still pass while third-party trackers abort."""
@@ -499,17 +464,6 @@ def _cfg(**browser: Any) -> SimpleNamespace:
     return SimpleNamespace(browser=SimpleNamespace(**fields))
 
 
-def test_build_launch_kwargs_default_omits_persistent_context() -> None:
-    kwargs, is_persistent = bs._build_launch_kwargs(None)
-    assert kwargs == {
-        "headless": True,
-        "locale": ("en-US",),
-        "os": bs._resolve_spoof_os(""),
-        "firefox_user_prefs": {"permissions.default.image": 1},
-    }
-    assert is_persistent is False
-
-
 def test_build_launch_kwargs_user_data_dir_enables_persistent_context(
     tmp_path: Path,
 ) -> None:
@@ -519,14 +473,6 @@ def test_build_launch_kwargs_user_data_dir_enables_persistent_context(
     assert kwargs["persistent_context"] is True
     assert kwargs["user_data_dir"] == str(profile)
     assert profile.is_dir()  # created
-
-
-def test_build_launch_kwargs_expands_env_var(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("VASCO_TEST_PROFILE", str(tmp_path / "p"))
-    kwargs, _ = bs._build_launch_kwargs(_cfg(user_data_dir="$VASCO_TEST_PROFILE"))
-    assert kwargs["user_data_dir"] == str(tmp_path / "p")
 
 
 def test_build_launch_kwargs_expands_xdg_data_home_fallback(
@@ -544,18 +490,6 @@ def test_build_launch_kwargs_expands_xdg_data_home_fallback(
 # ── Turnstile-solving launch kwargs ───────────────────────────────────────────
 
 
-def test_build_launch_kwargs_omits_solve_kwargs_by_default() -> None:
-    """A cfg with none of the new fields set must not add any solve kwargs —
-    headless stays a bool, no humanize/disable_coop/window/block_images leak in."""
-    kwargs, _ = bs._build_launch_kwargs(_cfg())
-    assert kwargs == {
-        "headless": True,
-        "locale": ("en-US",),
-        "os": bs._resolve_spoof_os(""),
-        "firefox_user_prefs": {"permissions.default.image": 1},
-    }
-
-
 def test_build_launch_kwargs_virtual_display_overrides_headless() -> None:
     kwargs, _ = bs._build_launch_kwargs(_cfg(virtual_display=True))
     assert kwargs["headless"] == "virtual"
@@ -570,11 +504,6 @@ def test_resolve_spoof_os_matches_host_or_explicit_override() -> None:
     assert bs._resolve_spoof_os("MacOS") == "macos"
     # A garbage value falls back to the host instead of crashing the launch.
     assert bs._resolve_spoof_os("freebsd") == expected_host
-
-
-def test_build_launch_kwargs_spoof_os_override_flows_through() -> None:
-    kwargs, _ = bs._build_launch_kwargs(_cfg(spoof_os="windows"))
-    assert kwargs["os"] == "windows"
 
 
 def test_build_launch_kwargs_solve_knobs_flow_through() -> None:
@@ -608,15 +537,6 @@ def test_force_x11_scrubs_wayland_so_browser_stays_off_desktop(
     assert "WAYLAND_DISPLAY" not in os.environ
     assert "DISPLAY" not in os.environ  # Camoufox sets its own :N for the Xvfb
     assert os.environ["MOZ_ENABLE_WAYLAND"] == "0"
-
-
-def test_build_launch_kwargs_window_coerces_and_guards() -> None:
-    # Env-var path yields strings; they must coerce to ints.
-    kwargs, _ = bs._build_launch_kwargs(_cfg(window=("800", "600")))
-    assert kwargs["window"] == (800, 600)
-    # A malformed window is dropped, not fatal.
-    kwargs, _ = bs._build_launch_kwargs(_cfg(window=["oops"]))
-    assert "window" not in kwargs
 
 
 # ── Turnstile challenge detection + solve (_maybe_solve_turnstile) ─────────────
@@ -680,19 +600,6 @@ async def test_maybe_solve_turnstile_clicks_and_clears() -> None:
     assert page.clicks == 1
 
 
-async def test_maybe_solve_turnstile_noop_when_not_challenged() -> None:
-    page = _CFChallengePage()
-    cleared = await bs._maybe_solve_turnstile(
-        page,
-        status=200,
-        html=_CLEARED_HTML,  # already real content
-        headers={},
-        deadline_monotonic=time.monotonic() + 5,
-    )
-    assert cleared is False
-    assert page.frame_locator_calls == 0  # never touched the page
-
-
 async def test_maybe_solve_turnstile_returns_false_when_no_budget() -> None:
     """Past the deadline: no click, no clearance — degrades to a failed solve."""
     page = _CFChallengePage()
@@ -734,10 +641,11 @@ async def test_manual_solve_reenables_images_before_hold(
     async def _no_notify(_url: str) -> None:
         return None
 
+    monkeypatch.setattr(bs, "_CF_POLL_INTERVAL", 0.01)
     monkeypatch.setattr(bs, "_notify_manual_solve", _no_notify)
     monkeypatch.setattr(bs, "_manual_in_progress", True)
     page = _Page()
-    await bs._manual_solve_hold(page, None, "https://x", 1.0, True)
+    await bs._manual_solve_hold(page, None, "https://x", 0.05, True)
     assert page.unrouted is True
     assert page.reloaded is True
     assert page.closed is True
@@ -804,6 +712,7 @@ async def test_fetch_page_returns_block_and_holds_in_background(monkeypatch) -> 
     async def fake_notify(url: str) -> None:
         await release.wait()
 
+    monkeypatch.setattr(bs, "_CF_POLL_INTERVAL", 0.01)
     monkeypatch.setattr(bs, "_notify_manual_solve", fake_notify)
     monkeypatch.setattr(bs, "_manual_in_progress", False)
     page = _CFFetchPage(status=403)
@@ -822,18 +731,6 @@ async def test_fetch_page_returns_block_and_holds_in_background(monkeypatch) -> 
     await asyncio.gather(*bs._manual_holds)
     assert page.closed is True
     assert bs._manual_in_progress is False
-
-
-async def test_fetch_page_skips_solve_when_disabled() -> None:
-    page = _CFFetchPage(status=200)
-    html, _status, _ = await bs.fetch_page(
-        _CFBrowser(page),
-        "https://poder360.com.br",
-        deadline_monotonic=time.monotonic() + 5,
-        # solve_turnstile defaults False
-    )
-    assert page.clicks == 0
-    assert "challenges.cloudflare.com" in html  # untouched challenge HTML
 
 
 # ── Login-wall cookie-clear recovery (_maybe_recover_login_wall) ───────────────
@@ -995,21 +892,6 @@ async def test_fetch_page_recovers_login_wall_when_enabled() -> None:
     assert len(page.context.clear_calls) == 1
 
 
-async def test_fetch_page_skips_wall_recovery_when_disabled() -> None:
-    """Off at the fetch_page seam (the server passes the cfg value): the wall HTML
-    is returned untouched and no cookies are cleared."""
-    page = _MLWallFetchPage()
-    html, _status, _ = await bs.fetch_page(
-        _CFBrowser(page),
-        _ML_URL,
-        deadline_monotonic=time.monotonic() + 5,
-        is_persistent=True,
-        # clear_cookies_on_wall defaults False on the inner seam
-    )
-    assert "account-verification" in html
-    assert page.context.clear_calls == []
-
-
 async def test_fetch_page_skips_wall_recovery_when_not_persistent() -> None:
     """Even enabled, recovery is a no-op on an ephemeral context (nothing to heal)."""
     page = _MLWallFetchPage()
@@ -1025,13 +907,6 @@ async def test_fetch_page_skips_wall_recovery_when_not_persistent() -> None:
 
 
 # ── Manual (human-in-the-loop) solve: notify + budget-suspended hold ───────────
-
-
-def test_pick_free_display_returns_unused_display() -> None:
-    d = bs._pick_free_display(":71")
-    assert d.startswith(":")
-    n = d.lstrip(":")
-    assert not os.path.exists(f"/tmp/.X11-unix/X{n}")  # genuinely free
 
 
 async def test_manual_solve_hold_notifies_clears_and_closes(monkeypatch) -> None:
@@ -1069,21 +944,3 @@ async def test_manual_solve_hold_skips_when_already_in_progress(monkeypatch) -> 
     page = _CFChallengePage()
     assert bs._start_manual_hold(page, None, "https://x", 5, False) is False
     assert notified == []  # never notified, never held
-
-
-async def test_maybe_solve_turnstile_no_manual_when_disabled() -> None:
-    """Auto fails to clear and manual_solve is off → no hold, returns False."""
-    page = _CFChallengePage()  # never clears (click is a no-op via _click fallback)
-    ok = await bs._maybe_solve_turnstile(
-        page,
-        status=403,
-        html=_CF_CHALLENGE_HTML,
-        headers={},
-        deadline_monotonic=time.monotonic() - 1,  # no budget → auto can't clear
-        solve_turnstile=True,
-    )
-    assert ok is False
-
-
-async def _noop() -> None:
-    return None

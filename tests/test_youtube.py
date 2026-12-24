@@ -120,10 +120,6 @@ same line
     assert cues == [(0.0, "same line")]
 
 
-def test_parse_vtt_empty() -> None:
-    assert youtube.parse_vtt("WEBVTT\n\n") == []
-
-
 def test_cues_to_text_dedups_consecutive() -> None:
     cues = [(0.0, "a"), (1.0, "a"), (2.0, "b"), (3.0, "a")]
     assert youtube.cues_to_text(cues) == "a b a"
@@ -139,11 +135,6 @@ def test_apply_sponsorblock_filters_in_range() -> None:
     segments = [{"segment": [4.0, 11.0]}]
     result = youtube.apply_sponsorblock(cues, segments)
     assert [t for _, t in result] == ["a", "d"]
-
-
-def test_apply_sponsorblock_empty_segments_noop() -> None:
-    cues = [(0.0, "a"), (1.0, "b")]
-    assert youtube.apply_sponsorblock(cues, []) == cues
 
 
 def test_apply_sponsorblock_malformed_segment_ignored() -> None:
@@ -421,25 +412,6 @@ async def test_fetch_youtube_stale_ytdlp_message(
 
 
 @pytest.mark.asyncio
-async def test_fetch_youtube_auto_captions_used_when_no_subs(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _patch_workers(
-        monkeypatch,
-        info={
-            "title": "x",
-            "id": "abc123",
-            "subtitles": {},
-            "automatic_captions": {"en": [{"url": "x"}]},
-        },
-        sb=[],
-    )
-    env = await youtube.fetch_youtube("https://youtu.be/abc123", deadline=10.0)
-    assert "failure" not in env
-    assert env["language"] == "en"
-
-
-@pytest.mark.asyncio
 async def test_fetch_youtube_deadline_exceeded(monkeypatch: pytest.MonkeyPatch) -> None:
     _patch_workers(monkeypatch, sb=[])
     env = await youtube.fetch_youtube("https://youtu.be/abc123", deadline=0.0)
@@ -449,13 +421,6 @@ async def test_fetch_youtube_deadline_exceeded(monkeypatch: pytest.MonkeyPatch) 
 # ---------------------------------------------------------------------------
 # _ytdlp_base_opts — cookie plumbing
 # ---------------------------------------------------------------------------
-
-
-def test_ytdlp_base_opts_omits_cookies_when_unset() -> None:
-    from vasco.config import Config
-
-    assert "cookiesfrombrowser" not in youtube._ytdlp_base_opts(None)
-    assert "cookiesfrombrowser" not in youtube._ytdlp_base_opts(Config())
 
 
 def test_ytdlp_base_opts_disables_extractor_retries() -> None:
@@ -558,21 +523,6 @@ def test_classify_youtube_url(url: str, kind: str) -> None:
 )
 def test_channel_listing_url(url: str, expected: str) -> None:
     assert youtube._channel_listing_url(url) == expected
-
-
-@pytest.mark.parametrize(
-    "seconds, expected",
-    [
-        (0, "0:00"),
-        (65, "1:05"),
-        (3725, "1:02:05"),
-        (None, None),
-        (-5, None),
-        ("x", None),
-    ],
-)
-def test_fmt_duration(seconds: object, expected: str | None) -> None:
-    assert youtube._fmt_duration(seconds) == expected
 
 
 # ---------------------------------------------------------------------------

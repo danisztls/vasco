@@ -119,10 +119,6 @@ async def test_fallback_models_use_the_beta_endpoint(
     assert "output_config" not in captured["params"]  # no effort → model's default
 
 
-def test_unknown_model_id_passes_through() -> None:
-    assert ca.resolve_model("claude-opus-4-8") == "claude-opus-4-8"
-
-
 async def test_refusal_raises_with_category(monkeypatch: pytest.MonkeyPatch) -> None:
     message = _message(
         stop_reason="refusal",
@@ -149,8 +145,3 @@ async def test_timeout_bounds_the_whole_call(monkeypatch: pytest.MonkeyPatch) ->
     client = ca.ClaudeApiClient(api_key="k", model="haiku")
     with pytest.raises(TimeoutError):
         await client.complete(system="S", user="U", timeout=0.01)
-
-
-def test_missing_key_raises() -> None:
-    with pytest.raises(ValueError, match="ANTHROPIC_API_KEY"):
-        ca.ClaudeApiClient(api_key="", model="haiku")

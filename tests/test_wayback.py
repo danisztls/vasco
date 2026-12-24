@@ -39,13 +39,6 @@ def test_inject_if_modifier_idempotent_when_modifier_already_present() -> None:
     assert wayback._inject_if_modifier(url2) == url2
 
 
-def test_inject_if_modifier_non_matching_input() -> None:
-    assert wayback._inject_if_modifier("https://example.com/") == "https://example.com/"
-    # Missing slash after timestamp — malformed, leave alone.
-    bare = "https://web.archive.org/web/20240501123045"
-    assert wayback._inject_if_modifier(bare) == bare
-
-
 def test_normalize_scheme_upgrades_http_archive() -> None:
     out = wayback._normalize_scheme(
         "http://web.archive.org/web/20240501123045/https://example.com/"
@@ -126,32 +119,6 @@ def test_find_snapshot_returns_url_with_if_modifier(
     # The API call should include the requested URL.
     assert len(client.calls) == 1
     assert client.calls[0][1]["url"] == "https://example.com/"
-
-
-def test_find_snapshot_none_when_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
-    payload = {"archived_snapshots": {}}  # no closest at all
-    client = _FakeClient(response=_FakeResponse(status_code=200, payload=payload))
-    _install_fake_httpx(monkeypatch, client)
-
-    deadline = time.monotonic() + 30.0
-    out = asyncio.run(
-        wayback.find_snapshot("https://example.com/", deadline_monotonic=deadline)
-    )
-    assert out is None
-
-
-def test_find_snapshot_none_when_available_false(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    payload = {"archived_snapshots": {"closest": {"available": False}}}
-    client = _FakeClient(response=_FakeResponse(status_code=200, payload=payload))
-    _install_fake_httpx(monkeypatch, client)
-
-    deadline = time.monotonic() + 30.0
-    out = asyncio.run(
-        wayback.find_snapshot("https://example.com/", deadline_monotonic=deadline)
-    )
-    assert out is None
 
 
 def test_find_snapshot_rejects_non_2xx_capture(

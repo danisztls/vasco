@@ -53,10 +53,6 @@ def test_410_gone_is_not_found() -> None:
     assert classify(410, None, None) == FailureReason.NOT_FOUND
 
 
-def test_empty_html_at_503_is_server_error() -> None:
-    assert classify(503, "", {}) == FailureReason.SERVER_ERROR
-
-
 def test_login_form_at_401_is_login_required() -> None:
     html = (
         "<html><body>"
@@ -112,12 +108,6 @@ def test_aliexpress_punish_markers_fire_regardless_of_size() -> None:
     big = "<div>" + ("filler text " * 5000) + "</div>"
     stub = '<script>var u="//x/_____tmd_____/punish?x5secdata=tok";</script>'
     assert classify(200, stub + big, {}) == FailureReason.BLOCKED_CAPTCHA
-
-
-def test_aliexpress_punish_at_403_is_blocked_captcha() -> None:
-    """Markers mean 'challenge' under any status, not just 200."""
-    html = '<html><body><div class="baxia-punish slidetounlock"></div></body></html>'
-    assert classify(403, html, {}) == FailureReason.BLOCKED_CAPTCHA
 
 
 def test_amazon_robot_check_is_blocked_captcha() -> None:

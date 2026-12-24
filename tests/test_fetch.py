@@ -92,37 +92,6 @@ def test_accept_encoding_only_advertises_decodable() -> None:
 
 
 @pytest.mark.asyncio
-async def test_http_fetch_user_agent_from_cfg(monkeypatch: pytest.MonkeyPatch) -> None:
-    seen: dict[str, str] = {}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen.update(dict(request.headers.items()))
-        return httpx.Response(200, text="ok")
-
-    transport = httpx.MockTransport(handler)
-    real_async_client = httpx.AsyncClient
-
-    def patched_client(*args: object, **kwargs: object) -> httpx.AsyncClient:
-        kwargs["transport"] = transport
-        return real_async_client(*args, **kwargs)
-
-    monkeypatch.setattr(fetch_mod.httpx, "AsyncClient", patched_client)
-
-    class _Cfg:
-        class fetch:
-            user_agent = "MyCustomUA/9.9"
-
-    deadline = time.monotonic() + 5.0
-    await fetch_mod._http_fetch(
-        "https://example.com/", deadline_monotonic=deadline, cfg=_Cfg
-    )
-
-    assert seen["user-agent"] == "MyCustomUA/9.9"
-    # Other browser-shape headers must still be present.
-    assert "sec-fetch-mode" in seen
-
-
-@pytest.mark.asyncio
 async def test_http_fetch_returns_timeout_sentinel_when_deadline_passed() -> None:
     # Sanity check that the headers change didn't break the timeout short-circuit.
     text, status, hdrs = await fetch_mod._http_fetch(

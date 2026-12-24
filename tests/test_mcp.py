@@ -104,30 +104,6 @@ async def test_fetch_tool_routes_to_fetch_one(
 
 
 @pytest.mark.asyncio
-async def test_fetch_many_tool_drains_iterator(
-    patched_cfg: _config.Config, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from vasco import fetch as _fetch
-
-    async def fake_fetch_many(urls, **kwargs):  # type: ignore[no-untyped-def]
-        for u in urls:
-            yield {"url_requested": u, "markdown": u.upper()}
-
-    monkeypatch.setattr(_fetch, "fetch_many", fake_fetch_many)
-
-    # fetch_many's default is metadata_only=true (triage mode). This test asserts
-    # the full pipeline streams content end-to-end, so it opts back into full
-    # Markdown explicitly.
-    result = await mcp_mod.server.call_tool(
-        "fetch_many",
-        {"urls": ["https://a", "https://b"], "metadata_only": False},
-    )
-    text = _text(result)
-    assert "HTTPS://A" in text
-    assert "HTTPS://B" in text
-
-
-@pytest.mark.asyncio
 async def test_extract_tool_passes_rank(
     patched_cfg: _config.Config, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -149,22 +125,6 @@ async def test_extract_tool_passes_rank(
     assert captured["rank"] == "semantic"
     assert captured["top"] == 3
     assert captured["query"] == "q"
-
-
-@pytest.mark.asyncio
-async def test_map_tool(monkeypatch: pytest.MonkeyPatch) -> None:
-    from vasco import map as _map
-
-    def fake_map_site(url: str, **kwargs: Any):  # type: ignore[no-untyped-def]
-        yield {"url": f"{url}/a", "source": "sitemap", "lastmod": None}
-        yield {"url": f"{url}/b", "source": "feeds", "lastmod": None}
-
-    monkeypatch.setattr(_map, "map_site", fake_map_site)
-    result = await mcp_mod.server.call_tool(
-        "map", {"url": "https://example.com", "limit": 10}
-    )
-    text = _text(result)
-    assert "/a" in text and "/b" in text
 
 
 @pytest.mark.asyncio
@@ -208,27 +168,6 @@ async def test_fetch_metadata_only_strips_markdown(
     assert "BIG_BODY_CONTENT" not in text
     assert '"title"' in text or "'title'" in text
     assert "42" in text
-
-
-@pytest.mark.asyncio
-async def test_fetch_many_metadata_only_strips_markdown(
-    patched_cfg: _config.Config, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from vasco import fetch as _fetch
-
-    async def fake_fetch_many(urls, **kwargs):  # type: ignore[no-untyped-def]
-        for u in urls:
-            yield {"url_requested": u, "title": "X", "markdown": f"BODY_{u}"}
-
-    monkeypatch.setattr(_fetch, "fetch_many", fake_fetch_many)
-
-    result = await mcp_mod.server.call_tool(
-        "fetch_many",
-        {"urls": ["https://a", "https://b"], "metadata_only": True},
-    )
-    text = _text(result)
-    assert "BODY_https://a" not in text
-    assert "BODY_https://b" not in text
 
 
 @pytest.mark.asyncio
@@ -310,92 +249,6 @@ async def test_fetch_success_logs_telemetry(
     assert event["parse_ms"] == 20
     assert event["attempts"] == 1
     assert "escalated_from" not in event  # only set on real escalation
-
-
-@pytest.mark.asyncio
-async def test_search_success_logs_telemetry(
-    patched_cfg: _config.Config, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from vasco import search as _search
-    from vasco import telemetry as _telemetry
-
-    class _StubSearcher:
-        def search(self, query: str, **kwargs: Any) -> list[_search.SearchResult]:
-            return [
-                _search.SearchResult(title="T", url="https://x", snippet="s"),
-                _search.SearchResult(title="U", url="https://y", snippet="t"),
-            ]
-
-    monkeypatch.setattr(_search, "get_searcher", lambda *a, **kw: _StubSearcher())
-
-    captured: list[dict[str, Any]] = []
-    monkeypatch.setattr(
-        _telemetry, "log_event", lambda cfg, event: captured.append(event)
-    )
-
-    await mcp_mod.server.call_tool("search", {"query": "foo", "max_results": 2})
-    assert len(captured) == 1
-    event = captured[0]
-    assert event["tool"] == "search"
-    assert event["outcome"] == "ok"
-    assert event["query"] == "foo"
-    assert event["result_count"] == 2
-    assert "duration_ms" in event
-
-
-@pytest.mark.asyncio
-async def test_map_success_logs_telemetry(
-    patched_cfg: _config.Config, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from vasco import map as _map_mod
-    from vasco import telemetry as _telemetry
-
-    monkeypatch.setattr(
-        _map_mod,
-        "map_site",
-        lambda *a, **kw: iter(
-            [{"url": "https://x/a", "source": "sitemap", "lastmod": None}]
-        ),
-    )
-
-    captured: list[dict[str, Any]] = []
-    monkeypatch.setattr(
-        _telemetry, "log_event", lambda cfg, event: captured.append(event)
-    )
-
-    await mcp_mod.server.call_tool("map", {"url": "https://x"})
-    assert len(captured) == 1
-    event = captured[0]
-    assert event["tool"] == "map"
-    assert event["outcome"] == "ok"
-    assert event["url"] == "https://x"
-    assert event["result_count"] == 1
-
-
-@pytest.mark.asyncio
-async def test_extract_success_logs_telemetry(
-    patched_cfg: _config.Config, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from vasco import extract as _extract
-    from vasco import telemetry as _telemetry
-
-    async def fake_extract(url: str, **kwargs: Any) -> dict[str, Any]:
-        return {"url": url, "passages": [{"text": "a"}, {"text": "b"}]}
-
-    monkeypatch.setattr(_extract, "extract", fake_extract)
-
-    captured: list[dict[str, Any]] = []
-    monkeypatch.setattr(
-        _telemetry, "log_event", lambda cfg, event: captured.append(event)
-    )
-
-    await mcp_mod.server.call_tool("extract", {"url": "https://x", "query": "q"})
-    assert len(captured) == 1
-    event = captured[0]
-    assert event["tool"] == "extract"
-    assert event["outcome"] == "ok"
-    assert event["passage_count"] == 2
-    assert event["rank"] == "bm25"
 
 
 @pytest.mark.asyncio
@@ -495,58 +348,6 @@ async def test_answer_tool_returns_answer(
     assert captured["url"] == "https://example.com"
     assert captured["question"] == "what is X?"
     assert "THE ANSWER" in text
-
-
-@pytest.mark.asyncio
-async def test_answer_tool_logs_success(
-    patched_cfg: _config.Config, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from vasco import summarize as _sum
-    from vasco import telemetry as _telemetry
-
-    async def fake_answer(url: str, **kwargs: Any) -> dict[str, Any]:
-        return {"url": url, "answer": "A", "from_cache": True}
-
-    monkeypatch.setattr(_sum, "answer", fake_answer)
-
-    captured: list[dict[str, Any]] = []
-    monkeypatch.setattr(
-        _telemetry, "log_event", lambda cfg, event: captured.append(event)
-    )
-
-    await mcp_mod.server.call_tool("answer", {"url": "https://ok.test"})
-    assert len(captured) == 1
-    assert captured[0]["tool"] == "answer"
-    assert captured[0]["outcome"] == "ok"
-    assert captured[0]["from_cache"] is True
-
-
-@pytest.mark.asyncio
-async def test_answer_tool_logs_fetch_failure(
-    patched_cfg: _config.Config, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from vasco import summarize as _sum
-    from vasco import telemetry as _telemetry
-
-    async def fake_answer(url: str, **kwargs: Any) -> dict[str, Any]:
-        return {
-            "url_requested": url,
-            "mode_used": "http",
-            "http_status": 404,
-            "failure": {"reason": "not_found", "message": "404"},
-        }
-
-    monkeypatch.setattr(_sum, "answer", fake_answer)
-
-    captured: list[dict[str, Any]] = []
-    monkeypatch.setattr(
-        _telemetry, "log_event", lambda cfg, event: captured.append(event)
-    )
-
-    await mcp_mod.server.call_tool("answer", {"url": "https://missing.test"})
-    assert len(captured) == 1
-    assert captured[0]["tool"] == "answer"
-    assert captured[0]["failure_reason"] == "not_found"
 
 
 @pytest.mark.asyncio

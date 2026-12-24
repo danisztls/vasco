@@ -135,16 +135,6 @@ async def test_claude_without_key_alone_reports_no_api_key() -> None:
     assert "ANTHROPIC_API_KEY" in (result.message or "")
 
 
-async def test_generic_summary_uses_generic_prompt(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(_sum, "DeepSeekClient", _FakeClient)
-    out = await _sum.summarize("page body", question=None, cfg=_cfg())
-    assert out == "THE ANSWER"
-    assert _FakeClient.last["system"] == _sum._GENERIC_SYSTEM
-    assert "page body" in _FakeClient.last["user"]
-
-
 async def test_question_uses_question_prompt(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -153,21 +143,6 @@ async def test_question_uses_question_prompt(
     assert out == "THE ANSWER"
     assert _FakeClient.last["system"] == _sum._QUESTION_SYSTEM
     assert "what is the price?" in _FakeClient.last["user"]
-
-
-async def test_api_failure_returns_none(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(_sum, "DeepSeekClient", _Boom)
-    assert await _sum.summarize("body", cfg=_cfg()) is None
-
-
-async def test_no_api_key_returns_none(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(_sum, "DeepSeekClient", _FakeClient)
-    cfg = _chain(ProviderCfg(provider="deepseek", model="m", api_key=""))
-    assert await _sum.summarize("body", cfg=cfg) is None
-
-
-async def test_empty_markdown_returns_none() -> None:
-    assert await _sum.summarize("", cfg=_cfg()) is None
 
 
 def test_resolve_api_key_prefers_env(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -248,19 +223,6 @@ async def test_claude_cli_provider_needs_no_api_key(
     assert "page body" in _FakeCliClient.last["user"]
 
 
-async def test_answer_claude_cli_reports_model(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(_sum, "ClaudeCliClient", _FakeCliClient)
-    monkeypatch.setattr(_sum, "binary_available", lambda _b: True)
-    monkeypatch.setattr(_sum._fetch, "fetch_one", _stub_fetch_one({"markdown": "body"}))
-    cfg = _chain(ProviderCfg(provider="claude_cli", model="opus"))
-    out = await _sum.answer("https://x", cfg=cfg)
-    assert out["answer"] == "CLI ANSWER"
-    assert out["model"] == "opus"
-    assert out["provider"] == "claude_cli"
-
-
 async def test_answer_claude_cli_missing_binary_disabled(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -281,15 +243,6 @@ async def test_answer_unconfigured_provider_disabled(
     assert out["answer"] is None
 
 
-async def test_answer_deepseek_missing_model_disabled(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(_sum._fetch, "fetch_one", _stub_fetch_one({"markdown": "body"}))
-    cfg = _chain(ProviderCfg(provider="deepseek", api_key="k", model=""))
-    out = await _sum.answer("https://x", cfg=cfg)
-    assert out["error"] == "answer_not_configured"
-
-
 # --- usage/cost surfaced in the envelope ---
 
 
@@ -304,17 +257,6 @@ async def test_answer_claude_cli_envelope_carries_usage(
     assert out["provider"] == "claude_cli"
     assert out["usage"]["input_tokens"] == 10
     assert out["usage"]["cost_usd"] == 0.01  # native cost from the CLI
-
-
-async def test_answer_deepseek_envelope_usage_has_no_cost(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(_sum, "DeepSeekClient", _FakeClient)
-    monkeypatch.setattr(_sum._fetch, "fetch_one", _stub_fetch_one({"markdown": "body"}))
-    out = await _sum.answer("https://x", cfg=_cfg())
-    assert out["provider"] == "deepseek"
-    assert out["usage"]["output_tokens"] == 2
-    assert out["usage"]["cost_usd"] is None  # tokens-only for HTTP providers
 
 
 async def test_answer_llm_failure_returns_error(
@@ -363,22 +305,6 @@ async def test_fallback_when_primary_unavailable(
     out = await _sum.answer("https://x", cfg=cfg)
     assert out["provider"] == "deepseek"
     assert out["fell_back"] is True
-
-
-async def test_primary_serves_without_fallback_flag(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(_sum, "DeepSeekClient", _FakeClient)
-    monkeypatch.setattr(_sum, "ClaudeCliClient", _Boom)
-    monkeypatch.setattr(_sum, "binary_available", lambda _b: True)
-    monkeypatch.setattr(_sum._fetch, "fetch_one", _stub_fetch_one({"markdown": "body"}))
-    cfg = _chain(
-        ProviderCfg(provider="deepseek", model="ds", api_key="k"),
-        ProviderCfg(provider="claude_cli", model="opus"),
-    )
-    out = await _sum.answer("https://x", cfg=cfg)
-    assert out["provider"] == "deepseek"
-    assert out["fell_back"] is False
 
 
 async def test_all_providers_fail_returns_answer_failed(

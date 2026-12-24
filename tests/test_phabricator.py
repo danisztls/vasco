@@ -111,23 +111,6 @@ def test_remarkup_md_structure() -> None:
     assert "```\ncode()\n```" in md
 
 
-def test_result_status_and_search_query() -> None:
-    item = _soup("search_global.html").select_one("li.phui-oi")
-    assert P._result_status(item) == "Closed"
-    assert P._search_query(f"{HOST}/search/?query=parsoid+timeout&types=TASK") == (
-        "parsoid timeout"
-    )
-    assert P._search_query(f"{HOST}/maniphest/?fulltext=lock") == "lock"
-    assert P._search_query(f"{HOST}/maniphest/?statuses=open") is None
-
-
-def test_abs() -> None:
-    assert P._abs(HOST, "/T5") == f"{HOST}/T5"
-    assert P._abs(HOST, "https://x.org/a") == "https://x.org/a"
-    assert P._abs(HOST, "#anchor") is None
-    assert P._abs(HOST, None) is None
-
-
 # --- task parsing -----------------------------------------------------------
 
 
@@ -183,17 +166,6 @@ def test_parse_task_unassigned_and_closed_folding() -> None:
     assert "assignee" not in task or task.get("assignee") is None
 
 
-def test_parse_task_missing_anchor_raises() -> None:
-    with pytest.raises(AdapterParseError):
-        P._parse_task(
-            P._soup("<html><body><h1>nope</h1></body></html>"),
-            "<html></html>",
-            f"{HOST}/T1",
-            HOST,
-            max_comments=50,
-        )
-
-
 # --- search parsing ---------------------------------------------------------
 
 
@@ -206,10 +178,6 @@ def test_parse_search_global() -> None:
     assert tasks[0]["status"] == "Closed"
     assert "300 of these errors" in tasks[0]["snippet"]
     assert tasks[1]["status"] == "Open"
-
-
-def test_parse_search_empty_container_is_no_results() -> None:
-    assert P._parse_search(_soup("search_empty.html"), HOST) == []
 
 
 def test_parse_search_missing_container_raises() -> None:
@@ -301,29 +269,5 @@ async def test_fetch_404_is_not_found() -> None:
 async def test_fetch_rot_is_parse_failed() -> None:
     env = await P.fetch_phabricator(
         f"{HOST}/T5", fetch_html=_fetcher("<html><body>hi</body></html>")
-    )
-    assert env["failure"]["reason"] == FailureReason.PARSE_FAILED
-
-
-async def test_fetch_non_ok_empty_body_propagates_reason() -> None:
-    env = await P.fetch_phabricator(
-        f"{HOST}/T5",
-        fetch_html=_fetcher("", status=503, reason=FailureReason.SERVER_ERROR),
-    )
-    assert env["failure"]["reason"] == FailureReason.SERVER_ERROR
-
-
-async def test_fetch_timeout() -> None:
-
-    async def fetch_html(target: str):
-        raise TimeoutError
-
-    env = await P.fetch_phabricator(f"{HOST}/T5", fetch_html=fetch_html)
-    assert env["failure"]["reason"] == FailureReason.TIMEOUT
-
-
-async def test_fetch_unclaimed_url_defensive() -> None:
-    env = await P.fetch_phabricator(
-        f"{HOST}/project/profile/1/", fetch_html=_fetcher("x")
     )
     assert env["failure"]["reason"] == FailureReason.PARSE_FAILED

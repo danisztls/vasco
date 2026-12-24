@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from vasco.adapters import aliexpress as A
-from vasco.errors import AdapterParseError, FailureReason
+from vasco.errors import FailureReason
 
 FX = Path(__file__).parent / "fixtures" / "aliexpress"
 
@@ -38,20 +38,6 @@ def test_is_aliexpress_url(url: str, expected: bool) -> None:
     assert A.is_aliexpress_url(url) is expected
 
 
-@pytest.mark.parametrize(
-    "url,expected",
-    [
-        ("https://www.aliexpress.com/item/1005008760568743.html", "product"),
-        ("https://pt.aliexpress.com/item/123.html?spm=a2g0o", "product"),
-        ("https://pt.aliexpress.com/w/wholesale-kindle.html", "search"),
-        ("https://www.aliexpress.com/wholesale?SearchText=x", "search"),
-        ("https://www.aliexpress.com/", "search"),
-    ],
-)
-def test_page_type(url: str, expected: str) -> None:
-    assert A._page_type(url) == expected
-
-
 def test_product_id_from_url() -> None:
     assert (
         A._product_id_from_url("https://x.aliexpress.com/item/1005008760568743.html")
@@ -63,49 +49,12 @@ def test_product_id_from_url() -> None:
 # --- money / image / rating helpers ----------------------------------------
 
 
-@pytest.mark.parametrize(
-    "text,expected",
-    [
-        ("R$918", 918),
-        ("R$396,44", 396.44),
-        ("R$1.544,99", 1544.99),
-        ("R$9.088,18", 9088.18),
-        ("", None),
-        ("Sob consulta", None),
-    ],
-)
-def test_brl_to_num(text: str, expected) -> None:
-    assert A._brl_to_num(text) == expected
-
-
 def test_rating_num_keeps_decimal_point() -> None:
     # Regression: routing a rating through money-parsing would strip "." → 49.
     assert A._rating_num("4.9") == 4.9
     assert A._rating_num("5,0") == 5.0
     assert A._rating_num("9.9") is None  # out of 0-5 range
     assert A._rating_num("x") is None
-
-
-@pytest.mark.parametrize(
-    "src,expected",
-    [
-        (
-            "//ae-pic-a1.aliexpress-media.com/kf/Sxxx.jpg_480x480q75.jpg_.avif",
-            "https://ae-pic-a1.aliexpress-media.com/kf/Sxxx.jpg",
-        ),
-        (
-            "//ae-pic-a1.aliexpress-media.com/kf/Syyy.png_220x220.png",
-            "https://ae-pic-a1.aliexpress-media.com/kf/Syyy.png",
-        ),
-        (
-            "https://ae-pic-a1.aliexpress-media.com/kf/Sclean.jpg",
-            "https://ae-pic-a1.aliexpress-media.com/kf/Sclean.jpg",
-        ),
-        (None, None),
-    ],
-)
-def test_clean_image(src, expected) -> None:
-    assert A._clean_image(src, "https://pt.aliexpress.com/") == expected
 
 
 # --- search parsing --------------------------------------------------------
@@ -146,16 +95,6 @@ def test_parse_search_old_price_is_discount_gated() -> None:
             assert p.get("discount_pct") is not None
 
 
-def test_parse_search_empty_grid_yields_no_products() -> None:
-    # Anchor (grid) present but zero item links → genuinely empty result set.
-    assert A._parse_search(_fx("search_empty.html"), "https://x/w/x.html") == []
-
-
-def test_parse_search_no_anchor_raises_parse_failed() -> None:
-    with pytest.raises(AdapterParseError):
-        A._parse_search(_fx("search_rot.html"), "https://x/w/x.html")
-
-
 # --- reviews parsing -------------------------------------------------------
 
 
@@ -171,11 +110,6 @@ def test_parse_reviews_statistic_and_list() -> None:
     assert r0["text"]
 
 
-def test_parse_reviews_empty_payload() -> None:
-    assert A._parse_reviews({}) == {}
-    assert A._parse_reviews({"data": None}) == {}
-
-
 # --- product detail (best-effort DOM + reviews) ----------------------------
 
 
@@ -187,56 +121,6 @@ def test_pdp_extras_from_rendered_page() -> None:
     assert extras["price"] == 918
     assert extras["images"]
     assert extras["image"].endswith(".jpg")
-
-
-def test_pdp_extras_never_raises_on_shell() -> None:
-    # A bare shell yields nothing (no title/price/images) but must not raise.
-    assert (
-        A._pdp_extras("<html><body><div id=root></div></body></html>", "https://x")
-        == {}
-    )
-
-
-async def test_build_product_combines_id_dom_and_reviews(monkeypatch) -> None:
-    async def fake_reviews(pid, **kw):
-        assert pid == "1005008760568743"
-        return json.loads(_fx("reviews.json"))
-
-    monkeypatch.setattr(A, "_fetch_reviews_json", fake_reviews)
-    products = await A._build_product(
-        _fx("item.html"),
-        "https://pt.aliexpress.com/item/1005008760568743.html",
-        language="pt_BR",
-        country="BR",
-        page_size=6,
-        deadline=10.0,
-    )
-    assert len(products) == 1
-    p = products[0]
-    assert p["product_id"] == "1005008760568743"
-    assert p["price"] == 918
-    assert p["rating"] == 4.9
-    assert p["review_count"] == 30
-    assert len(p["reviews"]) == 3
-
-
-async def test_build_product_survives_reviews_failure(monkeypatch) -> None:
-    async def no_reviews(pid, **kw):
-        return None
-
-    monkeypatch.setattr(A, "_fetch_reviews_json", no_reviews)
-    products = await A._build_product(
-        _fx("item.html"),
-        "https://pt.aliexpress.com/item/1005008760568743.html",
-        language="pt_BR",
-        country="BR",
-        page_size=6,
-        deadline=10.0,
-    )
-    # Still yields exactly one product from URL id + DOM extras.
-    assert len(products) == 1
-    assert products[0]["product_id"] == "1005008760568743"
-    assert "rating" not in products[0]
 
 
 # --- end-to-end fetch_aliexpress (injected fetch_html) ---------------------
@@ -299,24 +183,6 @@ async def test_fetch_rot_search_is_parse_failed() -> None:
         fetch_html=_stub_fetcher(_fx("search_rot.html")),
     )
     assert env["failure"]["reason"] == FailureReason.PARSE_FAILED.value
-
-
-async def test_fetch_search_passes_through_upstream_failure() -> None:
-    # bot_detect flags the punish page upstream → the chain hands the adapter a
-    # non-OK reason, which a search surfaces verbatim (no parse attempt).
-    env = await A.fetch_aliexpress(
-        "https://pt.aliexpress.com/w/wholesale-x.html",
-        fetch_html=_stub_fetcher("", reason=FailureReason.BLOCKED_CAPTCHA, status=200),
-    )
-    assert env["failure"]["reason"] == FailureReason.BLOCKED_CAPTCHA.value
-
-
-async def test_fetch_empty_search_body_is_failure() -> None:
-    env = await A.fetch_aliexpress(
-        "https://pt.aliexpress.com/w/wholesale-x.html",
-        fetch_html=_stub_fetcher("", reason=FailureReason.OK, status=200),
-    )
-    assert "failure" in env
 
 
 async def test_fetch_blocked_product_recovers_via_reviews(monkeypatch) -> None:

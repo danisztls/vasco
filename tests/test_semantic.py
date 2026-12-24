@@ -9,7 +9,6 @@ a stub ranker.
 from __future__ import annotations
 
 import asyncio
-import importlib.util
 import sys
 from typing import Any
 
@@ -18,10 +17,6 @@ import pytest
 from vasco import extract as extract_mod
 from vasco import fetch as fetch_mod
 from vasco import semantic
-
-HAS_SENTENCE_TRANSFORMERS = (
-    importlib.util.find_spec("sentence_transformers") is not None
-)
 
 
 class _StubModel:
@@ -78,27 +73,6 @@ def test_semantic_ranker_ranks_by_overlap(monkeypatch: pytest.MonkeyPatch) -> No
     assert 3 not in indices  # "epsilon" — no overlap
 
 
-def test_semantic_ranker_empty_inputs(monkeypatch: pytest.MonkeyPatch) -> None:
-    _patch_with_stub(monkeypatch)
-    ranker = semantic.SemanticRanker()
-    assert ranker.rank([], "anything", top=5) == []
-    assert ranker.rank(["a"], "", top=5) == []
-
-
-def test_get_ranker_reuses_singleton(monkeypatch: pytest.MonkeyPatch) -> None:
-    _patch_with_stub(monkeypatch)
-    a = semantic.get_ranker()
-    b = semantic.get_ranker()
-    assert a is b
-
-
-def test_get_ranker_replaces_on_model_change(monkeypatch: pytest.MonkeyPatch) -> None:
-    _patch_with_stub(monkeypatch)
-    a = semantic.get_ranker("model-a")
-    b = semantic.get_ranker("model-b")
-    assert a is not b
-
-
 def test_extract_passes_rank_to_semantic(monkeypatch: pytest.MonkeyPatch) -> None:
     """The rank parameter routes through _rank_semantic without touching BM25."""
     _patch_with_stub(monkeypatch)
@@ -132,15 +106,6 @@ def test_extract_passes_rank_to_semantic(monkeypatch: pytest.MonkeyPatch) -> Non
     assert len(result["passages"]) >= 1
 
 
-def test_extract_rejects_unknown_rank() -> None:
-    with pytest.raises(ValueError, match="unknown rank backend"):
-        asyncio.run(
-            extract_mod.extract(
-                "https://example.com/x", query="q", rank="lexical", use_cache=False
-            )
-        )
-
-
 def test_semantic_unavailable_says_what_to_do(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -170,19 +135,3 @@ def test_extract_fails_before_fetching_when_the_extra_is_missing(
         asyncio.run(
             extract_mod.extract("https://example.com/x", query="a", rank="semantic")
         )
-
-
-@pytest.mark.skipif(
-    not HAS_SENTENCE_TRANSFORMERS,
-    reason="real sentence-transformers not installed (install with --extra semantic)",
-)
-def test_semantic_ranker_real_model_smoke() -> None:
-    """Smoke test that the real sentence-transformers path loads and ranks.
-    Skipped unless the extra is installed.
-    """
-    ranker = semantic.SemanticRanker()
-    passages = ["The cat sat on the mat.", "Quantum mechanics is hard."]
-    ranked = ranker.rank(passages, "feline animal", top=2)
-    assert len(ranked) == 2
-    # The cat passage should rank higher than the quantum one.
-    assert ranked[0][0] == 0

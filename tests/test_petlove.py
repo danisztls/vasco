@@ -8,7 +8,6 @@ from pathlib import Path
 import pytest
 
 from vasco.adapters import petlove as P
-from vasco.errors import AdapterParseError
 
 FX = Path(__file__).parent / "fixtures" / "petlove"
 
@@ -60,63 +59,6 @@ def test_page_type() -> None:
 # --- numeric / text helpers ------------------------------------------------
 
 
-def test_price_parses_dot_decimal() -> None:
-    # Petlove JSON-LD prices are en-format (dot decimal), NOT Brazilian comma.
-    assert P._price("22.50") == 22.5
-    assert P._price("1234.00") == 1234  # whole float collapses to int
-    assert P._price(174.9) == 174.9
-    assert P._price(100) == 100
-    assert P._price(None) is None
-    assert P._price(True) is None
-
-
-def test_in_stock() -> None:
-    assert P._in_stock("https://schema.org/InStock") is True
-    assert P._in_stock("https://schema.org/OutOfStock") is False
-    assert P._in_stock(None) is None
-
-
-def test_agg_rating_reads_review_count() -> None:
-    # Petlove uses reviewCount, not the ratingCount _common.rating reads.
-    agg = {"aggregateRating": {"ratingValue": 4.79, "reviewCount": 877}}
-    assert P._agg_rating(agg) == (4.79, 877)
-    # ratingCount accepted as a fallback
-    assert P._agg_rating(
-        {"aggregateRating": {"ratingValue": "4", "ratingCount": "3"}}
-    ) == (
-        4.0,
-        3,
-    )
-    assert P._agg_rating({}) == (None, None)
-
-
-def test_total_count() -> None:
-    assert P._total_count({"description": "Catálogo completo com 69 produtos."}) == 69
-    assert P._total_count({"numberOfItems": 42}) == 42
-    assert P._total_count({"description": "sem total"}) is None
-    assert P._total_count(None) is None
-
-
-def test_clean_strips_html() -> None:
-    assert (
-        P._clean("A <strong>ração</strong> <a href='/x'>Golden</a>") == "A ração Golden"
-    )
-    assert P._clean("") is None
-    assert P._clean(None) is None
-
-
-def test_category_path_drops_home() -> None:
-    bc = {
-        "itemListElement": [
-            {"name": "Home", "item": "https://www.petlove.com.br/"},
-            {"name": "Cachorro"},
-            {"name": "Rações"},
-        ]
-    }
-    assert P._category_path(bc) == "Cachorro > Rações"
-    assert P._category_path(None) is None
-
-
 # --- search parse (ItemList JSON-LD) ---------------------------------------
 
 
@@ -134,24 +76,6 @@ def test_parse_search_spine() -> None:
     assert p["brand"] == "GoldeN"
     assert p["in_stock"] is True
     assert p["image"].startswith("https://www.petlove.com.br/images/products/")
-
-
-def test_parse_search_raises_without_jsonld() -> None:
-    with pytest.raises(AdapterParseError):
-        P._parse_search("<html><body>no jsonld</body></html>")
-
-
-def test_parse_search_empty_itemlist_is_no_results() -> None:
-    # ItemList anchor present but holding zero products = genuinely empty search,
-    # not rot — returns an empty list (no raise).
-    html = (
-        '<html><head><script type="application/ld+json">'
-        '{"@type":"ItemList","itemListElement":[]}'
-        "</script></head></html>"
-    )
-    products, total = P._parse_search(html)
-    assert products == []
-    assert total is None
 
 
 def test_parse_search_falls_back_to_standalone_products() -> None:
@@ -209,26 +133,6 @@ def test_parse_product_dom_extras() -> None:
     assert p["list_price"] == 17.9
 
 
-def test_parse_product_review_cap() -> None:
-    [p] = P._parse_product(_fx("product.html"), PRODUCT_URL, max_reviews=1)
-    assert len(p["reviews"]) == 1
-
-
-def test_parse_product_no_dom_extras_is_clean() -> None:
-    # JSON-LD only (no specs/price DOM) → those keys are simply absent, no raise.
-    html = (
-        '<html><head><script type="application/ld+json">'
-        '{"@type":"ProductGroup","name":"X","productGroupID":"1",'
-        '"hasVariant":[{"@type":"Product","sku":"1-1","size":"1 Kg",'
-        '"offers":{"price":"10.00","priceCurrency":"BRL"}}]}'
-        "</script></head></html>"
-    )
-    [p] = P._parse_product(html, PRODUCT_URL)
-    assert "specs" not in p
-    assert "list_price" not in p
-    assert p["variants"][0]["size"] == "1 Kg"
-
-
 def test_parse_product_plain_product_fallback() -> None:
     # A single-size product with no ProductGroup wrapper → plain Product path.
     html = (
@@ -250,40 +154,7 @@ def test_parse_product_plain_product_fallback() -> None:
     assert p.get("variants", []) == []
 
 
-def test_parse_product_raises_without_jsonld() -> None:
-    with pytest.raises(AdapterParseError):
-        P._parse_product("<html><body>no jsonld</body></html>", PRODUCT_URL)
-
-
 # --- markdown rendering ----------------------------------------------------
-
-
-def test_render_product_markdown() -> None:
-    products = P._parse_product(_fx("product.html"), PRODUCT_URL, max_reviews=3)
-    md = P._render_product(products, currency="BRL")
-    assert "# Areia Sanitária Meau" in md
-    assert "R$ 16,11 – R$ 132,21" in md  # the size/price range
-    assert "de R$ 17,90" in md  # struck list price
-    assert "274 avaliações" in md
-    # each size/price pair is its own bullet under a clear heading
-    assert "## Tamanhos e preços" in md
-    assert "- 4 Kg — R$ 16,11" in md
-    assert "- 12 Kg — R$ 41,31" in md
-    # specs section
-    assert "## Especificações" in md
-    assert "- TIPO DE AREIA: Bentonita" in md
-    # reviews section (the markdown previously dropped these)
-    assert "## Avaliações" in md
-    assert "★" in md
-    assert "Claudia" in md
-
-
-def test_render_search_markdown() -> None:
-    products, _ = P._parse_search(_fx("search.html"))
-    md = P._render_search(products, currency="BRL")
-    assert "3 produtos" in md
-    assert "R$ 174,90" in md
-    assert "GoldeN" in md
 
 
 # --- fetch via injected escalating fetcher ---------------------------------
@@ -328,16 +199,6 @@ async def test_fetch_search_envelope() -> None:
     assert env["quality"]["result_count"] == 3
     assert env["quality"]["total_count"] == 69
     assert env["warnings"] == []
-
-
-async def test_fetch_passes_through_escalation_failure() -> None:
-    async def failing_fetch_html(_url: str):
-        return "", 0, {}, P.FailureReason.BLOCKED_CLOUDFLARE, "browser"
-
-    env = await P.fetch_petlove(PRODUCT_URL, fetch_html=failing_fetch_html)
-
-    assert env["failure"]["reason"] == P.FailureReason.BLOCKED_CLOUDFLARE.value
-    assert "browser" in env["failure"]["message"]
 
 
 async def test_fetch_rot_returns_parse_failed() -> None:

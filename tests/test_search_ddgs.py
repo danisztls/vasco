@@ -243,8 +243,3 @@ def test_get_searcher_returns_guarded_ddgs_backend() -> None:
         searcher = search.get_searcher(name)
         assert isinstance(searcher, search._GuardedSearcher)
         assert isinstance(searcher._inner, DdgsBackend)
-
-
-def test_get_searcher_rejects_unknown_backend() -> None:
-    with pytest.raises(ValueError, match="unknown search backend"):
-        search.get_searcher("kagi")

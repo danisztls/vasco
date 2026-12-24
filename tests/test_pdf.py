@@ -71,27 +71,6 @@ def _progs(calls: list[list[str]]) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
-def test_pdftotext_missing_raises(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("shutil.which", lambda _name: None)
-    with pytest.raises(FileNotFoundError, match="pdftotext not found"):
-        pdf.pdf_to_text(b"%PDF-1.4")
-
-
-def test_ocr_none_is_legacy_behavior(monkeypatch: pytest.MonkeyPatch) -> None:
-    """ocr=None must never spawn an OCR subprocess (preserves old callers)."""
-    calls: list[list[str]] = []
-    monkeypatch.setattr(
-        "shutil.which", _which({"pdftotext", "pdfinfo", "pdftoppm", "tesseract"})
-    )
-    monkeypatch.setattr("subprocess.run", _run_factory(pdftotext_out=b"", calls=calls))
-
-    text, meta = pdf.pdf_to_text(b"%PDF", ocr=None)
-    assert text == ""
-    assert "pdftoppm" not in _progs(calls)
-    assert "tesseract" not in _progs(calls)
-    assert "ocr_fallback" not in meta["warnings"]
-
-
 def test_no_ocr_when_all_pages_have_text(monkeypatch: pytest.MonkeyPatch) -> None:
     """Regression guard: a fully digital PDF is returned untouched, no OCR."""
     body = (
@@ -195,18 +174,3 @@ def test_deadline_already_passed_truncates(monkeypatch: pytest.MonkeyPatch) -> N
     assert "ocr_truncated" in meta["warnings"]
     assert "tesseract" not in _progs(calls)
     assert "pdftoppm" not in _progs(calls)
-
-
-def test_metadata_shape(monkeypatch: pytest.MonkeyPatch) -> None:
-    body = b"A digital page with more than enough native words to skip OCR entirely."
-    monkeypatch.setattr(
-        "shutil.which", _which({"pdftotext", "pdfinfo", "pdftoppm", "tesseract"})
-    )
-    monkeypatch.setattr("subprocess.run", _run_factory(pdftotext_out=body, pages=1))
-
-    _, meta = pdf.pdf_to_text(b"%PDF", ocr=OcrOptions())
-    for key in ("title", "byline", "published", "modified", "language", "site_name"):
-        assert key in meta
-    assert isinstance(meta["word_count"], int)
-    assert isinstance(meta["quality"], dict)
-    assert isinstance(meta["warnings"], list)

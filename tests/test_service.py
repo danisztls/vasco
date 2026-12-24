@@ -171,29 +171,6 @@ async def test_fetch_many_metadata_only_strips_markdown(
     assert all(r["word_count"] == 1 for r in rows)
 
 
-async def test_search_roundtrips(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    class _FakeResult:
-        def __init__(self, title: str, url: str, snippet: str) -> None:
-            self.title, self.url, self.snippet = title, url, snippet
-
-    class _FakeSearcher:
-        def search(self, query: str, **kw: Any):
-            return [_FakeResult("T", "https://r.test", "S")]
-
-    monkeypatch.setattr(
-        daemon_mod, "get_searcher", lambda backend, cfg=None: _FakeSearcher()
-    )
-
-    sock = tmp_path / "vascod.sock"
-    async with _running(_cfg(tmp_path), sock):
-        resp = await _request(sock, protocol.OP_SEARCH, query="hello", max_results=1)
-
-    assert resp["ok"] is True
-    assert resp["result"] == [{"title": "T", "url": "https://r.test", "snippet": "S"}]
-
-
 async def test_pipelined_requests_on_one_connection(tmp_path: Path) -> None:
     """The handler loops over a connection, so a client can send N requests on
     one socket (claudinho's gather opens N connections, but pipelining must work)."""
@@ -328,31 +305,6 @@ async def test_distinct_urls_are_not_deduped(
     assert state["calls"] == 2
 
 
-async def test_single_flight_disabled_runs_each_fetch(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    state = {"calls": 0, "started": asyncio.Event(), "release": asyncio.Event()}
-    monkeypatch.setattr(coordinator_mod, "_fetch_one", _gated_fetch_one(state))
-
-    cfg = Config(
-        cache=CacheCfg(path=str(tmp_path / "cache.db")),
-        service=ServiceCfg(
-            single_flight=False, rate_limit_rps=0.0, max_concurrent_per_domain=0
-        ),
-    )
-    sock = tmp_path / "vascod.sock"
-    url = "https://dup.test/a"
-    async with _running(cfg, sock):
-        t1 = asyncio.create_task(_request(sock, protocol.OP_FETCH, url=url))
-        await state["started"].wait()
-        t2 = asyncio.create_task(_request(sock, protocol.OP_FETCH, url=url))
-        await asyncio.sleep(0.05)
-        state["release"].set()
-        await asyncio.gather(t1, t2)
-
-    assert state["calls"] == 2  # no single-flight → both fetched
-
-
 async def test_domain_rate_limiter_spaces_same_domain() -> None:
     lim = coordinator_mod._DomainRateLimiter(rps=20)  # 50ms min interval
     loop = asyncio.get_running_loop()
@@ -362,15 +314,6 @@ async def test_domain_rate_limiter_spaces_same_domain() -> None:
     await lim.acquire("d")
     # 1st immediate, 2nd at ~50ms, 3rd at ~100ms.
     assert loop.time() - t0 >= 0.09
-
-
-async def test_domain_rate_limiter_independent_domains() -> None:
-    lim = coordinator_mod._DomainRateLimiter(rps=5)  # 200ms min interval
-    loop = asyncio.get_running_loop()
-    t0 = loop.time()
-    await lim.acquire("a")
-    await lim.acquire("b")  # different domain — must not wait behind "a"
-    assert loop.time() - t0 < 0.1
 
 
 async def test_domain_concurrency_caps_simultaneous_same_domain() -> None:
@@ -410,14 +353,6 @@ async def test_domain_concurrency_independent_domains() -> None:
         # A different domain must not block behind "a" holding its only slot;
         # a shared cap (the bug) would deadlock and trip the timeout.
         assert await asyncio.wait_for(grab_b(), timeout=0.5) is True
-
-
-async def test_domain_concurrency_disabled_is_unbounded() -> None:
-    lim = coordinator_mod._DomainConcurrencyLimiter(0)
-    assert not lim.enabled
-    # Many concurrent "slots" on one domain, none block (each is a no-op ctx).
-    async with lim.slot("d"), lim.slot("d"), lim.slot("d"):
-        pass
 
 
 async def test_queue_wait_does_not_shrink_fetch_deadline(

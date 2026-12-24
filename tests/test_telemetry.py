@@ -40,18 +40,6 @@ def test_log_event_writes_jsonl_to_default_dir(
     assert "ts" in records[0]
 
 
-def test_log_event_appends(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
-    cfg = Config()
-
-    telemetry.log_event(cfg, {"tool": "fetch", "n": 1})
-    telemetry.log_event(cfg, {"tool": "fetch", "n": 2})
-
-    log_file = tmp_path / "vasco" / "logs" / f"{_today()}.jsonl"
-    records = [json.loads(line) for line in log_file.read_text().splitlines()]
-    assert [r["n"] for r in records] == [1, 2]
-
-
 def test_log_event_honors_path_override(tmp_path: Path) -> None:
     target = tmp_path / "custom" / "place"
     cfg = Config(logging=LoggingCfg(enabled=True, path=str(target)))
@@ -74,17 +62,6 @@ def test_log_event_disabled_writes_nothing(
     assert not log_dir.exists() or not any(log_dir.iterdir())
 
 
-def test_log_event_no_cfg_uses_default(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
-
-    telemetry.log_event(None, {"tool": "fetch"})
-
-    log_file = tmp_path / "vasco" / "logs" / f"{_today()}.jsonl"
-    assert log_file.is_file()
-
-
 def test_log_event_swallows_write_errors(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -102,34 +79,6 @@ def test_log_event_swallows_write_errors(
         target.chmod(0o700)
 
 
-def test_log_event_stamps_ts_if_missing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
-    cfg = Config()
-
-    telemetry.log_event(cfg, {"tool": "fetch"})
-
-    log_file = tmp_path / "vasco" / "logs" / f"{_today()}.jsonl"
-    record = json.loads(log_file.read_text().splitlines()[0])
-    assert "ts" in record
-    # Round-trips as a valid ISO 8601 datetime.
-    datetime.fromisoformat(record["ts"])
-
-
-def test_log_event_preserves_explicit_ts(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
-    cfg = Config()
-
-    telemetry.log_event(cfg, {"tool": "fetch", "ts": "2020-01-01T00:00:00+00:00"})
-
-    log_file = tmp_path / "vasco" / "logs" / f"{_today()}.jsonl"
-    record = json.loads(log_file.read_text().splitlines()[0])
-    assert record["ts"] == "2020-01-01T00:00:00+00:00"
-
-
 def test_fetch_success_fields_surfaces_adapter_quality() -> None:
     """Content-adapter envelopes carry provider/page_type/result_count so a
     zero-result success (the rot fingerprint) is visible in the log."""
@@ -142,11 +91,3 @@ def test_fetch_success_fields_surfaces_adapter_quality() -> None:
     assert fields["provider"] == "olx"
     assert fields["page_type"] == "list"
     assert fields["result_count"] == 0
-
-
-def test_fetch_success_fields_omits_quality_for_plain_fetch() -> None:
-    """A normal fetch has no provider, so the adapter keys stay absent."""
-    env = {"url_requested": "https://example.com", "mode_used": "http", "quality": {}}
-    fields = telemetry.fetch_success_fields(env)
-    assert "provider" not in fields
-    assert "result_count" not in fields

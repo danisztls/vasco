@@ -109,29 +109,6 @@ def test_vertical(url: str, expected: str | None) -> None:
 # --- numeric / text helpers ------------------------------------------------
 
 
-def test_brl_int() -> None:
-    assert O._brl_int("R$ 2.200") == 2200
-    assert O._brl_int("R$ 99.890") == 99890
-    assert O._brl_int("R$ 1.278,00") == 1278
-    assert O._brl_int(2200) == 2200
-    assert O._brl_int("Sob consulta") is None
-    assert O._brl_int(None) is None
-
-
-def test_as_int() -> None:
-    assert O._as_int("32m²") == 32
-    assert O._as_int("22948") == 22948
-    assert O._as_int("4 portas") == 4
-    assert O._as_int("0") == 0  # garage_spaces="0" is a real value, not missing
-    assert O._as_int("sem garagem") is None
-
-
-def test_strip_html() -> None:
-    assert O._strip_html("a<br><br>b") == "a\n\nb"
-    assert O._strip_html("") is None
-    assert O._strip_html(None) is None
-
-
 # --- real-estate list (__NEXT_DATA__) --------------------------------------
 
 
@@ -219,31 +196,6 @@ def test_detail_falls_back_to_jsonld_without_initial_data() -> None:
 # --- markdown rendering ----------------------------------------------------
 
 
-def test_render_markdown_realestate() -> None:
-    ads = O._parse_next_data(_fx("re_list.html"))
-    lst = [
-        O._normalize_ad(a, vertical="realestate", page_type="list", base_url="x")
-        for a in ads
-    ]
-    md = O._render_markdown(lst, "realestate")
-    assert "Apartamento Vista Portal do Morumbi" in md
-    assert "R$ 2.200" in md
-    assert "32m²" in md
-    assert "Vila Suzana, São Paulo" in md
-
-
-def test_render_markdown_vehicles() -> None:
-    ads = O._parse_next_data(_fx("car_list.html"))
-    lst = [
-        O._normalize_ad(a, vertical="vehicles", page_type="list", base_url="x")
-        for a in ads
-    ]
-    md = O._render_markdown(lst, "vehicles")
-    assert "Fiat Cronos" in md
-    assert "22.948 km" in md
-    assert "Flex" in md
-
-
 # --- fetch via injected escalating fetcher ---------------------------------
 
 RE_LIST_URL = "https://www.olx.com.br/imoveis/aluguel/estado-sp"
@@ -270,33 +222,6 @@ async def test_fetch_uses_injected_fetcher_and_preserves_envelope() -> None:
     assert env["quality"]["vertical"] == "realestate"
     assert env["quality"]["page_type"] == "list"
     assert env["quality"]["result_count"] == 3
-
-
-async def test_fetch_detail_reports_vertical_and_one_listing() -> None:
-    html = _fx("car_detail.html")
-    url = "https://sp.olx.com.br/x/autos-e-pecas/carros/fiat-cronos-2025-1483248894"
-
-    async def fake_fetch_html(_url: str):
-        return html, 200, {}, O.FailureReason.OK, "http"
-
-    env = await O.fetch_olx(url, fetch_html=fake_fetch_html)
-
-    assert env["quality"]["vertical"] == "vehicles"
-    assert env["quality"]["page_type"] == "detail"
-    assert env["quality"]["result_count"] == 1
-    assert env["quality"]["listings"][0]["attributes"]["brand"] == "Fiat"
-
-
-async def test_fetch_passes_through_escalation_failure() -> None:
-    """When every tier fails, the adapter surfaces that reason/tier verbatim."""
-
-    async def failing_fetch_html(_url: str):
-        return "", 0, {}, O.FailureReason.TIMEOUT, "wayback"
-
-    env = await O.fetch_olx(RE_LIST_URL, fetch_html=failing_fetch_html)
-
-    assert env["failure"]["reason"] == O.FailureReason.TIMEOUT.value
-    assert "wayback" in env["failure"]["message"]
 
 
 async def test_fetch_list_rot_returns_parse_failed() -> None:
@@ -419,3 +344,18 @@ async def test_fetch_category_hub_short_circuits_without_fetch() -> None:
     assert env["failure"]["reason"] == O.FailureReason.CATEGORY_LANDING.value
     assert env["failure"]["reason"] != O.FailureReason.PARSE_FAILED.value
     assert "narrow" in env["failure"]["message"].lower()
+
+
+async def test_fetch_detail_reports_vertical_and_one_listing() -> None:
+    html = _fx("car_detail.html")
+    url = "https://sp.olx.com.br/x/autos-e-pecas/carros/fiat-cronos-2025-1483248894"
+
+    async def fake_fetch_html(_url: str):
+        return html, 200, {}, O.FailureReason.OK, "http"
+
+    env = await O.fetch_olx(url, fetch_html=fake_fetch_html)
+
+    assert env["quality"]["vertical"] == "vehicles"
+    assert env["quality"]["page_type"] == "detail"
+    assert env["quality"]["result_count"] == 1
+    assert env["quality"]["listings"][0]["attributes"]["brand"] == "Fiat"

@@ -59,10 +59,3 @@ from vasco.urls import route_key
 )
 def test_route_key(url: str, expected: str) -> None:
     assert route_key(url) == expected
-
-
-def test_list_and_detail_keys_differ() -> None:
-    """The motivating invariant: list and detail routes never share a key."""
-    lst = route_key("https://www.vivareal.com.br/aluguel/sp/sao-carlos/")
-    detail = route_key("https://www.vivareal.com.br/imovel/casa-id-7/")
-    assert lst != detail

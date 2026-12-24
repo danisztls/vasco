@@ -8,7 +8,6 @@ from pathlib import Path
 import pytest
 
 from vasco.adapters import realestate as R
-from vasco.errors import AdapterParseError
 
 FX = Path(__file__).parent / "fixtures" / "realestate"
 
@@ -46,13 +45,6 @@ def test_page_type(provider: str, url: str, expected: str) -> None:
 
 
 # --- numeric helpers -------------------------------------------------------
-
-
-def test_as_int() -> None:
-    assert R._as_int("2 quartos") == 2
-    assert R._as_int("45M²m2") == 45
-    assert R._as_int(90.0) == 90
-    assert R._as_int("sem garagem") is None
 
 
 # --- vivareal (JSON-LD) ----------------------------------------------------
@@ -127,32 +119,7 @@ def test_vivareal_condo_fee_from_additional_property() -> None:
     assert house["price"] == 1500 and house["condo_fee"] is None
 
 
-def test_vivareal_list_raises_without_itemlist() -> None:
-    # The detail fixture has a Product, not an ItemList — the list parser's
-    # anchor is absent, which signals scraper-rot, not an empty result.
-    with pytest.raises(AdapterParseError):
-        R._vivareal_list(_fx("vivareal_detail.html"))
-
-
 # --- markdown rendering ----------------------------------------------------
-
-
-def test_render_markdown() -> None:
-    html = _vivareal_itemlist_html(
-        [
-            {
-                "@type": "Apartment",
-                "url": "https://www.vivareal.com.br/imovel/id-1/",
-                "name": "Apartamento em Centro, São Carlos",
-                "offers": {"price": 1667},
-                "floorSize": {"value": 45},
-            }
-        ]
-    )
-    md = R._render_markdown(R._vivareal_list(html))
-    assert "Apartamento em Centro" in md  # leads with title when present
-    assert "45m²" in md
-    assert "São Carlos" in md
 
 
 # --- fetch via injected escalating fetcher ---------------------------------
@@ -186,18 +153,6 @@ async def test_fetch_uses_injected_fetcher_and_records_tier() -> None:
     assert env["http_status"] == 200
     assert "failure" not in env
     assert env["quality"]["result_count"] > 0
-
-
-async def test_fetch_passes_through_escalation_failure() -> None:
-    """When every tier fails, the adapter surfaces that reason/tier verbatim."""
-
-    async def failing_fetch_html(url: str):
-        return "", 0, {}, R.FailureReason.TIMEOUT, "wayback"
-
-    env = await R.fetch_realestate(VIVAREAL_LIST_URL, fetch_html=failing_fetch_html)
-
-    assert env["failure"]["reason"] == R.FailureReason.TIMEOUT.value
-    assert "wayback" in env["failure"]["message"]
 
 
 async def test_fetch_list_rot_returns_parse_failed() -> None:

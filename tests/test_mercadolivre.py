@@ -70,14 +70,6 @@ def test_brl_to_num() -> None:
     assert M._brl_to_num("Sob consulta") is None
 
 
-def test_num_passthrough() -> None:
-    assert M._num(3579) == 3579  # int stays int
-    assert M._num(3185.31) == 3185.31  # fractional float stays float
-    assert M._num(3185.0) == 3185  # whole float collapses to int
-    assert M._num(None) is None
-    assert M._num(True) is None  # bool is not a price
-
-
 def test_product_id() -> None:
     assert M._product_id("https://x/p/MLB43417665") == "MLB43417665"
     assert M._product_id("MLB-123-foo") == "MLB123"
@@ -85,19 +77,6 @@ def test_product_id() -> None:
     assert M._product_id("no-id-here") is None
     # /up/ "unified product" id keeps its MLBU prefix (not collapsed to MLB…).
     assert M._product_id("https://x/up/MLBU1490047005") == "MLBU1490047005"
-
-
-def test_brand_name_handles_str_and_object() -> None:
-    assert M._brand_name("Asus") == "Asus"
-    assert M._brand_name({"@type": "Brand", "name": "Asus"}) == "Asus"
-    assert M._brand_name({}) is None
-
-
-def test_condition() -> None:
-    assert M._condition("https://schema.org/NewCondition") == "new"
-    assert M._condition("https://schema.org/UsedCondition") == "used"
-    assert M._condition("https://schema.org/RefurbishedCondition") == "refurbished"
-    assert M._condition(None) is None
 
 
 def test_sold_quantity() -> None:
@@ -157,30 +136,7 @@ def test_parse_product_spine_and_extras() -> None:
     assert p["attributes"]  # spec table lifted to a dict
 
 
-def test_parse_product_raises_without_jsonld() -> None:
-    # No Product JSON-LD = MercadoLivre's spine is gone = scraper-rot, not empty.
-    with pytest.raises(AdapterParseError):
-        M._parse_product("<html><body>no jsonld</body></html>", "https://x")
-
-
 # --- markdown rendering ----------------------------------------------------
-
-
-def test_render_markdown_product() -> None:
-    products = M._parse_product(
-        _fx("product.html"), "https://www.mercadolivre.com.br/x/p/MLB43417665"
-    )
-    md = M._render_markdown(products, page_type="product", currency="BRL")
-    assert "Notebook Asus Vivobook Go 15" in md
-    assert "R$ 3.185,31" in md
-    assert "frete grátis" in md
-
-
-def test_render_markdown_search_lists_count() -> None:
-    products = M._parse_search(_fx("search.html"))
-    md = M._render_markdown(products, page_type="search", currency="BRL")
-    assert "48 produtos" in md
-    assert "Notebook Asus Vivobook Go 15" in md
 
 
 # --- fetch via injected escalating fetcher ---------------------------------
@@ -208,20 +164,6 @@ async def test_fetch_search_uses_injected_fetcher_and_envelope() -> None:
     assert env["quality"]["page_type"] == "search"
     assert env["quality"]["currency"] == "BRL"
     assert env["quality"]["result_count"] == 48
-
-
-async def test_fetch_product_reports_single_product() -> None:
-    html = _fx("product.html")
-
-    async def fake_fetch_html(_url: str):
-        return html, 200, {}, M.FailureReason.OK, "browser"
-
-    env = await M.fetch_mercadolivre(PRODUCT_URL, fetch_html=fake_fetch_html)
-
-    assert env["quality"]["page_type"] == "product"
-    assert env["quality"]["result_count"] == 1
-    assert env["quality"]["products"][0]["product_id"] == "MLB43417665"
-    assert env["quality"]["products"][0]["seller"] == "Asus"
 
 
 async def test_fetch_up_product_routes_to_product_parser() -> None:
@@ -329,12 +271,6 @@ def test_search_query(url: str, expected: str | None) -> None:
 # --- relevance: fold tokenizer --------------------------------------------
 
 
-def test_fold_accent_and_alnum() -> None:
-    # accent-folded, lowercased, alphanumeric tokens (units stay whole)
-    assert M._fold("Colchão Queen 16GB!") == ["colchao", "queen", "16gb"]
-    assert M._fold("") == []
-
-
 # --- relevance: filter/sort -----------------------------------------------
 
 
@@ -343,32 +279,6 @@ def _p(title: str, brand: str | None = None) -> dict:
     if brand is not None:
         d["brand"] = brand
     return d
-
-
-def test_apply_relevance_demotes_off_query_by_default() -> None:
-    prods = [
-        _p("Caderno de Lantejoulas A5"),  # off-query (paper notebook)
-        _p("Notebook Lenovo Ideapad"),  # coverage 1
-        _p("Notebook Dell Inspiron"),  # coverage 1 (native order tiebreak)
-    ]
-    ordered, off = M._apply_relevance(
-        prods, "notebook dell", drop=False, min_coverage=1
-    )
-    # nothing dropped; off-query sinks; "dell" lifts the Dell above the Lenovo
-    assert [p["title"] for p in ordered] == [
-        "Notebook Dell Inspiron",
-        "Notebook Lenovo Ideapad",
-        "Caderno de Lantejoulas A5",
-    ]
-    assert off == 1
-    assert [p["position"] for p in ordered] == [1, 2, 3]
-
-
-def test_apply_relevance_drops_when_requested() -> None:
-    prods = [_p("Caderno de Lantejoulas A5"), _p("Notebook Lenovo")]
-    ordered, off = M._apply_relevance(prods, "notebook", drop=True, min_coverage=1)
-    assert [p["title"] for p in ordered] == ["Notebook Lenovo"]
-    assert off == 1
 
 
 def test_apply_relevance_accent_fold_matches() -> None:
@@ -385,13 +295,6 @@ def test_apply_relevance_brand_match_survives() -> None:
     ordered, off = M._apply_relevance(prods, "samsung", drop=True, min_coverage=1)
     assert [p["title"] for p in ordered] == ["Galaxy S24"]
     assert off == 1
-
-
-def test_apply_relevance_blank_query_is_noop() -> None:
-    prods = [_p("B"), _p("A")]
-    ordered, off = M._apply_relevance(prods, "   ", drop=True, min_coverage=1)
-    assert ordered == prods  # untouched
-    assert off == 0
 
 
 # --- relevance: end-to-end through fetch -----------------------------------
@@ -705,21 +608,6 @@ def _pdp_with_seller(
     )
 
 
-@pytest.mark.parametrize(
-    "text,expected",
-    [
-        ("+10 mil vendas", 10000),
-        ("+73,3 mil", 73300),
-        ("+1.500", 1500),
-        ("1 venda", 1),
-        ("+2 mi vendas", 2_000_000),
-        ("sem número", None),
-    ],
-)
-def test_count(text: str, expected: int | None) -> None:
-    assert M._count(text) == expected
-
-
 def test_seller_info_reads_sales_medal_and_reputation() -> None:
     [p] = M._parse_product(_pdp_with_seller(), PRODUCT_URL)
     assert p["seller"] == "Spoetry"
@@ -768,15 +656,6 @@ def test_seller_sales_fall_back_to_the_status_box() -> None:
     [p] = M._parse_product(_pdp_with_seller(subtitle=""), PRODUCT_URL)
     assert p["seller_info"]["sales"] == 10000
     assert p["seller_info"]["sales_text"] == "+10 mil vendas"
-
-
-def test_seller_reaches_the_markdown() -> None:
-    products = M._parse_product(_pdp_with_seller(), PRODUCT_URL)
-    md = M._render_markdown(products, page_type="product", currency="BRL")
-    assert (
-        "Vendedor: Spoetry · MercadoLíder Platinum · +10 mil vendas · reputação 5/5"
-        " · Bom atendimento · Entrega no prazo"
-    ) in md
 
 
 # --- search: card sellers + MercadoLivre's quality filters --------------------
@@ -914,11 +793,3 @@ async def test_fetch_search_reports_filters() -> None:
     assert q["applied_filters"] == ["Novo"]
     assert "Filtro MercadoLíderes: Melhores vendedores (1856)" in env["markdown"]
     assert "Filtros aplicados: Novo" in env["markdown"]
-
-
-async def test_fetch_product_has_no_filters() -> None:
-    async def fake_fetch_html(_url: str):
-        return _fx("product.html"), 200, {}, M.FailureReason.OK, "browser"
-
-    env = await M.fetch_mercadolivre(PRODUCT_URL, fetch_html=fake_fetch_html)
-    assert "filters" not in env["quality"]

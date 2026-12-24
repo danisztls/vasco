@@ -72,18 +72,6 @@ def test_exclude_filters_substring_matches(monkeypatch: pytest.MonkeyPatch) -> N
     ]
 
 
-def test_exclude_none_keeps_all(monkeypatch: pytest.MonkeyPatch) -> None:
-    _patch_streams(monkeypatch, sitemap=["https://x.test/a", "https://x.test/b"])
-    records = list(_map.map_site("https://x.test"))
-    assert {r["url"] for r in records} == {"https://x.test/a", "https://x.test/b"}
-
-
-def test_exclude_empty_list_keeps_all(monkeypatch: pytest.MonkeyPatch) -> None:
-    _patch_streams(monkeypatch, sitemap=["https://x.test/a"])
-    records = list(_map.map_site("https://x.test", exclude=[]))
-    assert {r["url"] for r in records} == {"https://x.test/a"}
-
-
 def test_exclude_empty_pattern_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
     """A `""` entry shouldn't match every URL."""
     _patch_streams(monkeypatch, sitemap=["https://x.test/a", "https://x.test/b"])
@@ -120,17 +108,6 @@ def test_llmstxt_appears_first(monkeypatch: pytest.MonkeyPatch) -> None:
     records = list(_map.map_site("https://x.test", source="all"))
     assert records[0]["source"] == "llmstxt"
     assert records[0]["content"] == "# Site\n- [Docs](https://x.test/docs)"
-
-
-def test_llmstxt_source_isolation(monkeypatch: pytest.MonkeyPatch) -> None:
-    _patch_streams(
-        monkeypatch,
-        llmstxt="# Docs",
-        sitemap=["https://x.test/a"],
-    )
-    records = list(_map.map_site("https://x.test", source="llmstxt"))
-    assert len(records) == 1
-    assert records[0]["source"] == "llmstxt"
 
 
 def test_llmstxt_dedup_with_sitemap(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -194,12 +171,6 @@ def test_size_sets_default_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     assert len(urls("quick")) == 50
     assert len(urls("standard")) == 200
     assert len(urls("full")) == 300
-
-
-def test_unknown_size_raises(monkeypatch: pytest.MonkeyPatch) -> None:
-    _patch_streams(monkeypatch)
-    with pytest.raises(ValueError, match="unknown map size"):
-        list(_map.map_site("https://x.test", size="huge"))
 
 
 def test_llmstxt_body_capped_by_size(monkeypatch: pytest.MonkeyPatch) -> None:

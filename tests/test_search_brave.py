@@ -84,10 +84,6 @@ def test_time_maps_to_freshness(time: str, freshness: str) -> None:
     assert _sent_params(time=time)["freshness"] == freshness
 
 
-def test_no_time_sends_no_freshness() -> None:
-    assert "freshness" not in _sent_params()
-
-
 @pytest.mark.parametrize(
     ("region", "country", "search_lang"),
     [

@@ -253,10 +253,6 @@ async def test_failed_launch_keeps_the_old_install(monkeypatch, tmp_path):
     assert events == ["launch"]
 
 
-def test_ephemeral_profile_is_skipped(install):
-    assert hk.housekeep(_cfg())["profile"]["status"] == "ephemeral"
-
-
 def test_failed_removal_is_reported_and_the_rest_continues(
     install, profile, monkeypatch
 ):

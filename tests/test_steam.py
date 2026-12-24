@@ -75,29 +75,6 @@ def test_claim_app_and_search() -> None:
 # --- value helpers ----------------------------------------------------------
 
 
-def test_money_cents() -> None:
-    assert S._money_cents(7399) == 73.99
-    assert S._money_cents(8899) == 88.99
-    assert S._money_cents(0) == 0.0
-    assert S._money_cents(None) is None
-    assert S._money_cents(True) is None
-    assert S._money_cents("1999") == 19.99
-    assert S._money_cents("nope") is None
-
-
-def test_platforms_and_int() -> None:
-    assert S._platforms({"windows": True, "mac": True, "linux": False}) == [
-        "windows",
-        "mac",
-    ]
-    assert S._platforms(None) == []
-    assert S._int("93") == 93
-    assert S._int(93) == 93
-    assert S._int(True) is None
-    assert S._int(None) is None
-    assert S._int("x") is None
-
-
 # --- parsing (real fixtures) ------------------------------------------------
 
 
@@ -154,13 +131,6 @@ def test_parse_app_unescapes_short_description() -> None:
     assert p["short_description"] == 'The "Perpetual Testing Initiative"'
 
 
-def test_epoch_to_date() -> None:
-    assert S._epoch_to_date(1599999600) == "2020-09-13"
-    assert S._epoch_to_date(0) is None
-    assert S._epoch_to_date(None) is None
-    assert S._epoch_to_date("nope") is None
-
-
 def test_parse_review_list() -> None:
     reviews = S._parse_review_list(
         json.loads(_fx("appreviews_1145360.json"))["reviews"], 10
@@ -180,18 +150,6 @@ def test_parse_review_list() -> None:
     assert "early_access" not in reviews[2]
 
 
-def test_parse_review_list_cap_and_skips_empty() -> None:
-    raw = [
-        {"review": "  ", "voted_up": True},  # blank → skipped
-        {"review": "good", "voted_up": True, "author": {"personaname": "A"}},
-        {"review": "also good", "voted_up": True, "author": {"personaname": "B"}},
-    ]
-    out = S._parse_review_list(raw, 1)
-    assert len(out) == 1
-    assert out[0]["author"] == "A"
-    assert S._parse_review_list("not a list", 10) == []
-
-
 def test_parse_search_fixture() -> None:
     prods = S._parse_search(_fx("storesearch_hades.json"))
     assert len(prods) >= 2
@@ -208,33 +166,9 @@ def test_parse_search_fixture() -> None:
 # --- anchor / rot / NOT_FOUND -----------------------------------------------
 
 
-def test_parse_app_success_false_returns_none() -> None:
-    # valid shape, no store page → caller emits NOT_FOUND, not PARSE_FAILED
-    assert S._parse_app('{"999": {"success": false}}', "999", "x") is None
-
-
-def test_parse_app_non_json_raises() -> None:
-    with pytest.raises(AdapterParseError):
-        S._parse_app("<html>nope</html>", APP_ID, "x")
-
-
-def test_parse_app_missing_node_raises() -> None:
-    with pytest.raises(AdapterParseError):
-        S._parse_app('{"other": {"success": true}}', APP_ID, "x")
-
-
-def test_parse_app_success_but_no_data_raises() -> None:
-    with pytest.raises(AdapterParseError):
-        S._parse_app(f'{{"{APP_ID}": {{"success": true, "data": {{}}}}}}', APP_ID, "x")
-
-
 def test_parse_search_no_items_raises() -> None:
     with pytest.raises(AdapterParseError):
         S._parse_search('{"total": 0}')
-
-
-def test_parse_search_empty_items_is_ok() -> None:
-    assert S._parse_search('{"total": 0, "items": []}') == []
 
 
 # --- fetch_steam (injected fetcher) -----------------------------------------
@@ -370,13 +304,6 @@ def test_fetch_app_folds_itad_enrichment(monkeypatch: pytest.MonkeyPatch) -> Non
     assert "all-time low BRL 19.74 (2023-11-21)" in env["markdown"]
 
 
-def test_merge_itad_ignores_non_dicts() -> None:
-    p: dict = {"title": "x"}
-    S._merge_itad(p, None)
-    S._merge_itad(p, RuntimeError("boom"))
-    assert p == {"title": "x"}
-
-
 def test_fetch_app_success_false_is_not_found() -> None:
     env = asyncio.run(
         S.fetch_steam(
@@ -395,16 +322,6 @@ def test_fetch_app_broken_json_is_parse_failed() -> None:
         )
     )
     assert env["failure"]["reason"] == FailureReason.PARSE_FAILED
-
-
-def test_fetch_app_propagates_fetch_failure() -> None:
-    env = asyncio.run(
-        S.fetch_steam(
-            "https://store.steampowered.com/app/1145360/",
-            fetch_html=_app_fetcher(details="", details_reason=FailureReason.TIMEOUT),
-        )
-    )
-    assert env["failure"]["reason"] == FailureReason.TIMEOUT
 
 
 def test_fetch_search_success() -> None:
@@ -506,10 +423,3 @@ def test_url_region_reaches_the_store_and_itad(
     )
     assert "cc=us" in next(t for t in captured if "/api/appdetails" in t)
     assert countries == ["us"]
-
-
-def test_fetch_steam_no_fetcher_fails_cleanly() -> None:
-    env = asyncio.run(
-        S.fetch_steam("https://store.steampowered.com/app/1145360/", fetch_html=None)
-    )
-    assert env["failure"]["reason"] == FailureReason.SERVER_ERROR

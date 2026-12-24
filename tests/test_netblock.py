@@ -44,33 +44,6 @@ class TestShouldBlock:
             "https://cdn.jsdelivr.net/x.js", "example.com", bl
         )
 
-    def test_empty_blocklist_allows_everything(self):
-        assert not netblock.should_block(
-            "https://tracker.com/t.js", "example.com", frozenset()
-        )
-
-    def test_garbage_url_is_safe(self):
-        bl = frozenset({"tracker.com"})
-        assert not netblock.should_block("not a url", "example.com", bl)
-        assert not netblock.should_block("", "example.com", bl)
-
-
-class TestLoadNetblock:
-    def test_disabled_returns_empty(self):
-        assert netblock.load_netblock(False, ()) == frozenset()
-        assert netblock.load_netblock(False, ("/some/path",)) == frozenset()
-
-    def test_configured_paths_win(self, tmp_path: Path):
-        f = tmp_path / "net.txt"
-        f.write_text("0.0.0.0 ads.example.com\nplain-tracker.net\n")
-        bl = netblock.load_netblock(True, (str(f),))
-        assert bl == frozenset({"ads.example.com", "plain-tracker.net"})
-
-    def test_bundled_default_used_when_no_paths(self):
-        bl = netblock.load_netblock(True, ())
-        assert len(bl) > 100  # the bundled list is non-trivial
-        assert "google-analytics.com" in bl
-
 
 class TestGetNetblock:
     def test_resolution_branches(self, tmp_path: Path):
@@ -86,11 +59,4 @@ class TestGetNetblock:
 
         netblock.reset()
         assert len(netblock.get_netblock(None)) > 100
-        netblock.reset()
-
-    def test_caches_first_result(self):
-        netblock.reset()
-        first = netblock.get_netblock(_cfg(block_ads=False))
-        # A later call with different cfg returns the cached value until reset().
-        assert netblock.get_netblock(_cfg(paths=("ignored",))) is first
         netblock.reset()

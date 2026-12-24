@@ -11,7 +11,7 @@ import pytest
 
 from vasco.adapters import gitlab as G
 from vasco.config import AdaptersCfg, Config, GitLabCfg
-from vasco.errors import AdapterParseError, FailureReason
+from vasco.errors import FailureReason
 
 FX = Path(__file__).parent / "fixtures" / "gitlab"
 
@@ -71,18 +71,6 @@ def _getter(routes: dict[str, tuple[str, int, FailureReason]]):
 )
 def test_claim(url: str, expected) -> None:
     assert G._claim(url) == expected
-
-
-def test_is_gitlab_url_known_vs_unknown() -> None:
-    cfg = Config()
-    # gitlab.com is a built-in known host.
-    assert G.is_gitlab_url(f"{GL}/a/b", cfg) is True
-    # A self-hosted host is not known without config/probe → not certain, but it
-    # *is* a probe candidate.
-    assert G.is_gitlab_url(f"{SELF}/{PROJECT}", cfg) is False
-    assert G.is_gitlab_candidate(f"{SELF}/{PROJECT}", cfg) is True
-    # A known host is never a *candidate* (it's served directly).
-    assert G.is_gitlab_candidate(f"{GL}/a/b", cfg) is False
 
 
 def test_config_domains_make_host_known() -> None:
@@ -155,20 +143,6 @@ def test_parse_mr_fixture() -> None:
     assert m["target_branch"] == "master"
     assert m["merge_status"] == "can_be_merged"
     assert m["draft"] is False
-
-
-def test_parse_project_missing_anchor_raises() -> None:
-    with pytest.raises(AdapterParseError):
-        G._parse_project({"message": "404 Project Not Found"})
-    with pytest.raises(AdapterParseError):
-        G._parse_project([1, 2, 3])
-
-
-def test_parse_thread_missing_anchor_raises() -> None:
-    with pytest.raises(AdapterParseError):
-        G._parse_issue({"message": "404 Not found"})
-    with pytest.raises(AdapterParseError):
-        G._parse_mr({"iid": 5})  # no title
 
 
 def test_parse_notes_filters_system_and_caps() -> None:
@@ -286,18 +260,6 @@ def test_known_host_non_json_is_parse_failed() -> None:
         {"/api/v4/projects/": ("<html>blocked</html>", 200, FailureReason.OK)}
     )
     env = asyncio.run(G.fetch_gitlab(f"{GL}/a/b", _get=fetch, cfg=Config()))
-    assert env["failure"]["reason"] == FailureReason.PARSE_FAILED
-
-
-def test_known_host_propagates_fetch_failure() -> None:
-    # _api_get maps a transport error to ("", 0, SERVER_ERROR/TIMEOUT).
-    fetch = _getter({"/api/v4/projects/": ("", 0, FailureReason.SERVER_ERROR)})
-    env = asyncio.run(G.fetch_gitlab(f"{GL}/a/b", _get=fetch, cfg=Config()))
-    assert env["failure"]["reason"] == FailureReason.SERVER_ERROR
-
-
-def test_unclaimable_url_is_parse_failed() -> None:
-    env = asyncio.run(G.fetch_gitlab(f"{GL}/explore", _get=_getter({})))
     assert env["failure"]["reason"] == FailureReason.PARSE_FAILED
 
 

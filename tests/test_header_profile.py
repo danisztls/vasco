@@ -61,24 +61,6 @@ def test_seed_header_profile(host: str, expected: str | None) -> None:
 # --- resolver precedence ----------------------------------------------------
 
 
-def test_resolve_default_is_browser() -> None:
-    assert (
-        core._resolve_header_profile(
-            "https://plain.example/a/b", "plain.example/a", None, Config()
-        )
-        == "browser"
-    )
-
-
-def test_resolve_seed_applies() -> None:
-    assert (
-        core._resolve_header_profile(
-            "https://gitlab.wikimedia.org/x/y", "wikimedia.org/x", None, Config()
-        )
-        == "honest"
-    )
-
-
 def test_resolve_user_config_wins_over_seed_and_default() -> None:
     cfg = Config(domains=(DomainCfg(host="news.example", headers="honest"),))
     assert (

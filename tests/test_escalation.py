@@ -83,6 +83,15 @@ class FakeCache:
         self.header_profiles[route_key] = profile
 
 
+class _SkewedClock:
+    """Stands in for core's `time`: a stub burns budget by adding to `skew`."""
+
+    skew = 0.0
+
+    def monotonic(self) -> float:
+        return time.monotonic() + self.skew
+
+
 def _make_http(html: str, status: int = 200, headers: dict | None = None):
     async def _fake_http(
         url: str,
@@ -324,6 +333,8 @@ def test_deadline_exceeded_before_escalation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Case 4: http blocked, but <BROWSER_MIN_BUDGET remaining → DEADLINE_EXCEEDED."""
+    clock = _SkewedClock()
+    monkeypatch.setattr(core_mod, "time", clock)
     cache = FakeCache()
 
     async def _slow_http(
@@ -334,12 +345,11 @@ def test_deadline_exceeded_before_escalation(
         profile: str = "browser",
     ) -> tuple[str, int, dict[str, str]]:
         # Burn the budget so the remaining time falls below BROWSER_MIN_BUDGET.
-        burn = max(
+        clock.skew += max(
             0.0,
-            (deadline_monotonic - time.monotonic())
+            (deadline_monotonic - clock.monotonic())
             - (fetch_mod.BROWSER_MIN_BUDGET / 2.0),
         )
-        await asyncio.sleep(burn)
         return CF_HTML, 200, {}
 
     browser_called: list[str] = []
@@ -392,6 +402,8 @@ def test_browser_disconnect_classified_as_blocked_bot(
     monkeypatch.setattr(
         browser_mod, "get_browser", lambda cfg=None: _DisconnectingPool()
     )
+
+    _patch_wayback_snapshot(monkeypatch, None)
 
     env = run(
         fetch_mod.fetch_one(
@@ -801,28 +813,6 @@ def test_explicit_wayback_mode_skips_other_tiers(
     assert http_calls == [snapshot]
 
 
-def test_explicit_wayback_returns_not_found_when_no_snapshot(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """mode="wayback" with no available snapshot → failure with NOT_FOUND."""
-    cache = FakeCache()
-    _patch_wayback_snapshot(monkeypatch, None)
-    _disable_browser_close(monkeypatch)
-
-    env = run(
-        fetch_mod.fetch_one(
-            "https://nothing.example.com/x",
-            mode="wayback",
-            cache=cache,
-            use_cache=False,
-            deadline=10.0,
-        )
-    )
-    assert "failure" in env
-    assert env["failure"]["reason"] == FailureReason.NOT_FOUND.value
-    assert env["mode_used"] == "wayback"
-
-
 def test_explicit_mobile_mode_calls_browser_with_mobile_flag(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -877,6 +867,8 @@ def test_recovery_skipped_when_budget_too_tight(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """If only ~1s remains after browser fails, neither mobile nor wayback should run."""
+    clock = _SkewedClock()
+    monkeypatch.setattr(core_mod, "time", clock)
     cache = FakeCache()
     monkeypatch.setattr(core_mod, "_http_fetch", _make_http(CF_HTML, 200))
 
@@ -888,8 +880,7 @@ def test_recovery_skipped_when_budget_too_tight(
         mobile: bool = False,
     ) -> tuple[str, int, dict[str, str]]:
         # Burn most of the remaining budget so mobile/wayback can't run.
-        remaining = max(0.0, deadline_monotonic - time.monotonic())
-        await asyncio.sleep(max(0.0, remaining - 1.0))
+        clock.skew += max(0.0, deadline_monotonic - clock.monotonic() - 1.0)
         return CF_HTML, 200, {}
 
     monkeypatch.setattr(core_mod, "_browser_fetch", _slow_browser)

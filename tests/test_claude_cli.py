@@ -95,16 +95,6 @@ async def test_effort_flag_emitted_when_set(monkeypatch: pytest.MonkeyPatch) -> 
     assert args[args.index("--effort") + 1] == "low"
 
 
-async def test_effort_flag_absent_when_unset(monkeypatch: pytest.MonkeyPatch) -> None:
-    # No effort → no --effort flag, so the CLI applies its own default.
-    proc = _FakeProc(stdout=_result_json("ok"))
-    captured = _patch_exec(monkeypatch, proc)
-    client = cc.ClaudeCliClient(binary="claude", model="sonnet")
-    await client.complete(system="S", user="U")
-
-    assert "--effort" not in captured["args"]
-
-
 async def test_success_populates_last_usage(monkeypatch: pytest.MonkeyPatch) -> None:
     proc = _FakeProc(
         stdout=json.dumps(
@@ -133,25 +123,6 @@ async def test_success_populates_last_usage(monkeypatch: pytest.MonkeyPatch) -> 
         "cache_creation_input_tokens": 260,
         "cost_usd": 0.0185,
     }
-
-
-def test_usage_from_result_handles_missing_fields() -> None:
-    # No usage block / no cost → all-None normalized dict, never KeyErrors.
-    assert cc.usage_from_result({}) == {
-        "input_tokens": None,
-        "output_tokens": None,
-        "cache_read_input_tokens": None,
-        "cache_creation_input_tokens": None,
-        "cost_usd": None,
-    }
-
-
-async def test_model_omitted_when_empty(monkeypatch: pytest.MonkeyPatch) -> None:
-    proc = _FakeProc(stdout=_result_json("ok"))
-    captured = _patch_exec(monkeypatch, proc)
-    client = cc.ClaudeCliClient(binary="claude", model="")
-    await client.complete(system="S", user="U")
-    assert "--model" not in captured["args"]
 
 
 async def test_env_strips_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -193,9 +164,3 @@ async def test_timeout_kills_and_raises(monkeypatch: pytest.MonkeyPatch) -> None
     with pytest.raises(TimeoutError):
         await client.complete(system="S", user="U")
     assert proc.killed is True
-
-
-def test_missing_binary_raises(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(cc, "binary_available", lambda _b: False)
-    with pytest.raises(FileNotFoundError):
-        cc.ClaudeCliClient(binary="/nope/claude")

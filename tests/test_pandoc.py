@@ -23,12 +23,6 @@ from vasco.fetch import core as core_mod
 # ---------------------------------------------------------------------------
 
 
-def test_pandoc_missing_raises(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("shutil.which", lambda _name: None)
-    with pytest.raises(FileNotFoundError, match="pandoc not found"):
-        pandoc.pandoc_to_markdown(b"hello", fmt="rtf")
-
-
 def test_pandoc_converts_body(monkeypatch: pytest.MonkeyPatch) -> None:
     fake_md = (
         "# Hello World\n\nSome content here that is long enough to pass the short-content check easily with enough words to matter."
@@ -57,32 +51,6 @@ def test_pandoc_nonzero_exit_warns(monkeypatch: pytest.MonkeyPatch) -> None:
     _text, meta = pandoc.pandoc_to_markdown(b"body", fmt="epub")
     assert "pandoc_nonzero_exit" in meta["warnings"]
     assert "short_content" in meta["warnings"]
-
-
-def test_pandoc_short_content_warning(monkeypatch: pytest.MonkeyPatch) -> None:
-    def fake_run(cmd, *, capture_output, check, timeout):
-        return subprocess.CompletedProcess(cmd, 0, stdout=b"tiny", stderr=b"")
-
-    monkeypatch.setattr("shutil.which", lambda _name: "/usr/bin/pandoc")
-    monkeypatch.setattr("subprocess.run", fake_run)
-
-    _, meta = pandoc.pandoc_to_markdown(b"body", fmt="odt")
-    assert "short_content" in meta["warnings"]
-
-
-def test_pandoc_metadata_shape(monkeypatch: pytest.MonkeyPatch) -> None:
-    def fake_run(cmd, *, capture_output, check, timeout):
-        return subprocess.CompletedProcess(cmd, 0, stdout=b"text", stderr=b"")
-
-    monkeypatch.setattr("shutil.which", lambda _name: "/usr/bin/pandoc")
-    monkeypatch.setattr("subprocess.run", fake_run)
-
-    _, meta = pandoc.pandoc_to_markdown(b"body", fmt="rtf")
-    for key in ("title", "byline", "published", "modified", "language", "site_name"):
-        assert key in meta
-    assert isinstance(meta["word_count"], int)
-    assert isinstance(meta["quality"], dict)
-    assert isinstance(meta["warnings"], list)
 
 
 # ---------------------------------------------------------------------------

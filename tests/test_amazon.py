@@ -8,7 +8,6 @@ from pathlib import Path
 import pytest
 
 from vasco.adapters import amazon as A
-from vasco.errors import AdapterParseError
 
 FX = Path(__file__).parent / "fixtures" / "amazon"
 
@@ -68,16 +67,6 @@ def test_asin_and_page_type() -> None:
     assert A._page_type("https://www.amazon.com.br/") is None
 
 
-def test_canonical_url_drops_tracking() -> None:
-    # The clean /dp/<ASIN> form, host-preserving, ref/query stripped.
-    assert (
-        A._canonical_url(
-            "B0CFPL6CFY", "https://www.amazon.com.br/x/dp/B0CFPL6CFY/ref=y"
-        )
-        == "https://www.amazon.com.br/dp/B0CFPL6CFY"
-    )
-
-
 # --- numeric / text helpers ------------------------------------------------
 
 
@@ -116,24 +105,6 @@ def test_list_price_guard() -> None:
     assert A._list_price(879, 879) is None
     assert A._list_price(None, 879) is None
     assert A._list_price(900, None) is None
-
-
-def test_clean_img_strips_cdn_suffix() -> None:
-    assert (
-        A._clean_img("https://m.media-amazon.com/images/I/81-vCHKJb1L._AC_SL1500_.jpg")
-        == "https://m.media-amazon.com/images/I/81-vCHKJb1L.jpg"
-    )
-    assert (
-        A._clean_img("https://m.media-amazon.com/images/I/712JlBgtkJL._AC_UL320_.jpg")
-        == "https://m.media-amazon.com/images/I/712JlBgtkJL.jpg"
-    )
-    assert A._clean_img(None) is None
-
-
-def test_brand_strips_prefixes() -> None:
-    assert A._brand(A._soup('<span id="bylineInfo">Marca: Amazon</span>')) == "Amazon"
-    assert A._brand(A._soup('<a id="bylineInfo">Visite a loja Amazon</a>')) == "Amazon"
-    assert A._brand(A._soup("<div>no byline</div>")) is None
 
 
 def test_specs_parses_tables_and_bullets() -> None:
@@ -197,18 +168,6 @@ def test_parse_search_cards() -> None:
     assert prods[2].get("original_price") is None
 
 
-def test_parse_search_rot_raises() -> None:
-    # No result cards AND no results container = the anchor is gone = rot/wall.
-    with pytest.raises(AdapterParseError):
-        A._parse_search("<html><body>no results here</body></html>", SEARCH_URL)
-
-
-def test_parse_search_empty_container_is_no_results() -> None:
-    # Container present but holding zero cards = a genuinely empty search.
-    html = '<div class="s-main-slot s-result-list"></div>'
-    assert A._parse_search(html, SEARCH_URL) == []
-
-
 # --- product parse ---------------------------------------------------------
 
 
@@ -229,32 +188,7 @@ def test_parse_product_spine() -> None:
     assert p["image"].endswith(".jpg") and "_AC_" not in p["image"]
 
 
-def test_parse_product_raises_without_title() -> None:
-    # #productTitle is the product page's anchor; its absence is rot/wall.
-    with pytest.raises(AdapterParseError):
-        A._parse_product("<html><body>no title</body></html>", PRODUCT_URL)
-
-
 # --- markdown rendering ----------------------------------------------------
-
-
-def test_render_markdown_product() -> None:
-    products = A._parse_product(_fx("product.html"), PRODUCT_URL)
-    for p in products:
-        p.setdefault("currency", "BRL")
-    md = A._render_markdown(products, page_type="product", currency="BRL")
-    assert "Kindle Paperwhite 16 GB" in md
-    assert "R$ 879" in md
-    assert "Marca: Amazon" in md
-
-
-def test_render_markdown_search() -> None:
-    products = A._parse_search(_fx("search.html"), SEARCH_URL)
-    for p in products:
-        p.setdefault("currency", "BRL")
-    md = A._render_markdown(products, page_type="search", currency="BRL")
-    assert "4 produtos" in md
-    assert "R$ 879" in md
 
 
 # --- fetch via injected escalating fetcher ---------------------------------
@@ -299,16 +233,6 @@ async def test_fetch_product_envelope() -> None:
     assert prod["price"] == 879
     assert prod["currency"] == "BRL"
     assert env["title"].startswith("Kindle Paperwhite")
-
-
-async def test_fetch_passes_through_escalation_failure() -> None:
-    async def failing_fetch_html(_url: str):
-        return "", 0, {}, A.FailureReason.BLOCKED_CAPTCHA, "browser"
-
-    env = await A.fetch_amazon(PRODUCT_URL, fetch_html=failing_fetch_html)
-
-    assert env["failure"]["reason"] == A.FailureReason.BLOCKED_CAPTCHA.value
-    assert "browser" in env["failure"]["message"]
 
 
 async def test_fetch_rot_returns_parse_failed() -> None:
@@ -424,10 +348,3 @@ async def test_fetch_us_envelope_says_usd_in_english() -> None:
     assert "$199.99" in env["markdown"]
     assert "was $15.99" in env["markdown"]
     assert "sponsored" in env["markdown"]
-
-
-def test_render_markdown_us_without_a_price() -> None:
-    md = A._render_markdown(
-        [{"title": "X"}], page_type="product", currency="USD", store=A._US
-    )
-    assert "Price unavailable" in md

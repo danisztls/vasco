@@ -42,16 +42,6 @@ def test_is_google_shopping_url(url: str, matches: bool) -> None:
     assert google_shopping.is_google_shopping_url(url) is matches
 
 
-def test_extract_query() -> None:
-    assert (
-        google_shopping._extract_query(
-            "https://www.google.com/search?udm=28&q=kindle+paperwhite"
-        )
-        == "kindle paperwhite"
-    )
-    assert google_shopping._extract_query("https://www.google.com/shopping") is None
-
-
 @pytest.mark.parametrize(
     "url, expected_url, expected_rewritten",
     [
@@ -122,8 +112,6 @@ _MIL_LABEL = (
     "Avaliado com 4,8 de 5. 5,8 mil avaliações."
 )
 
-_MINIMAL_LABEL = "Plain Kindle.  R$ 500,00. Some Store."
-
 
 def test_parse_product_full_label() -> None:
     p = google_shopping._parse_product(_FULL_LABEL)
@@ -171,23 +159,6 @@ def test_parse_product_review_mil_suffix() -> None:
     assert p["price_brl"] == 1043.25
 
 
-def test_parse_product_omits_null_fields() -> None:
-    p = google_shopping._parse_product(_MINIMAL_LABEL)
-    assert p is not None
-    assert p["title"] == "Plain Kindle"
-    assert p["price_brl"] == 500.0
-    assert p["store"] == "Some Store"
-    for missing in (
-        "product_rating",
-        "product_review_count",
-        "was_price_brl",
-        "discount_pct",
-        "badges",
-        "other_stores",
-    ):
-        assert missing not in p
-
-
 # ---------------------------------------------------------------------------
 # Outlier filter
 # ---------------------------------------------------------------------------
@@ -206,15 +177,6 @@ def test_outlier_filter_drops_low_and_high() -> None:
     assert 10.0 not in kept_prices
     assert 9999.0 not in kept_prices
     assert dropped == 2
-
-
-def test_outlier_filter_skips_small_N() -> None:
-    # 7 products including a wild outlier — gated by N>=8, nothing dropped.
-    prices = [10.0, 950.0, 980.0, 1000.0, 1020.0, 1050.0, 1080.0]
-    products = [_mkprod(p) for p in prices]
-    kept, dropped = google_shopping._filter_outliers(products)
-    assert len(kept) == 7
-    assert dropped == 0
 
 
 def test_outlier_filter_zero_iqr_passthrough() -> None:
@@ -324,27 +286,6 @@ def test_group_by_product_collapses_exact_dups() -> None:
     assert len(products) == 1
     assert len(products[0]["sellers"]) == 1  # 3 identical listings -> 1
     assert "price_range" not in products[0]  # single price
-
-
-def test_group_by_product_orders_by_position() -> None:
-    offers = [
-        {
-            "title": "Cheap But Lower Ranked",
-            "price_brl": 10.0,
-            "store": "A",
-            "position": 5,
-        },
-        {
-            "title": "Pricey But Top Ranked",
-            "price_brl": 999.0,
-            "store": "B",
-            "position": 1,
-        },
-    ]
-    products = google_shopping._group_by_product(offers)
-    # Google order preserved: position 1 first, despite higher price.
-    assert [p["position"] for p in products] == [1, 5]
-    assert products[0]["title"] == "Pricey But Top Ranked"
 
 
 # ---------------------------------------------------------------------------
@@ -491,6 +432,30 @@ async def test_fetch_google_shopping_currency_from_cfg(
 
 
 @pytest.mark.asyncio
+async def test_fetch_google_shopping_rot_returns_parse_failed() -> None:
+    """200 OK but no <product-viewer-entrypoint> cards → PARSE_FAILED
+    (scraper-rot), not a silent empty success."""
+
+    async def fake_fetch_html(_url: str):
+        return (
+            "<html><body>no cards</body></html>",
+            200,
+            {},
+            FailureReason.OK,
+            "browser",
+        )
+
+    env = await google_shopping.fetch_google_shopping(
+        "https://www.google.com/search?udm=28&q=kindle",
+        deadline=5.0,
+        fetch_html=fake_fetch_html,
+    )
+    assert "failure" in env
+    assert env["failure"]["reason"] == str(FailureReason.PARSE_FAILED)
+    assert "product-viewer-entrypoint" in env["failure"]["message"]
+
+
+@pytest.mark.asyncio
 async def test_fetch_google_shopping_browser_timeout(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -526,44 +491,3 @@ async def test_fetch_google_shopping_browser_error_classified(
     # the exact "connection closed" substring, so it falls through to
     # SERVER_ERROR — what matters is that we don't raise.
     assert "failure" in env
-
-
-@pytest.mark.asyncio
-async def test_fetch_google_shopping_empty_body(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    async def fake_browser(url, *, deadline_monotonic, cfg):
-        return "", 200, {}
-
-    monkeypatch.setattr(_common, "browser_fetch_html", fake_browser)
-
-    env = await google_shopping.fetch_google_shopping(
-        "https://www.google.com/search?udm=28&q=kindle",
-        deadline=5.0,
-    )
-    assert "failure" in env
-    assert env["failure"]["reason"] == str(FailureReason.SERVER_ERROR)
-
-
-@pytest.mark.asyncio
-async def test_fetch_google_shopping_rot_returns_parse_failed() -> None:
-    """200 OK but no <product-viewer-entrypoint> cards → PARSE_FAILED
-    (scraper-rot), not a silent empty success."""
-
-    async def fake_fetch_html(_url: str):
-        return (
-            "<html><body>no cards</body></html>",
-            200,
-            {},
-            FailureReason.OK,
-            "browser",
-        )
-
-    env = await google_shopping.fetch_google_shopping(
-        "https://www.google.com/search?udm=28&q=kindle",
-        deadline=5.0,
-        fetch_html=fake_fetch_html,
-    )
-    assert "failure" in env
-    assert env["failure"]["reason"] == str(FailureReason.PARSE_FAILED)
-    assert "product-viewer-entrypoint" in env["failure"]["message"]

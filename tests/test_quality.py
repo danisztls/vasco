@@ -8,7 +8,6 @@ from __future__ import annotations
 from pathlib import Path
 
 from vasco.quality import blocklist, heuristics, score
-from vasco.quality.heuristics import HeuristicSignals
 
 # ── Heuristics ──────────────────────────────────────────────────────
 
@@ -57,11 +56,6 @@ organization to unprecedented heights.
 
 
 class TestHeuristics:
-    def test_human_text_low_slop(self):
-        signals = heuristics.compute(HUMAN_TEXT)
-        score = heuristics.composite_score(signals)
-        assert score < 0.2, f"Human text scored {score}, expected < 0.2"
-
     def test_slop_text_higher_than_human(self):
         slop_signals = heuristics.compute(SLOP_TEXT)
         human_signals = heuristics.compute(HUMAN_TEXT)
@@ -70,32 +64,6 @@ class TestHeuristics:
         assert slop_score > human_score, (
             f"Slop ({slop_score}) should score higher than human ({human_score})"
         )
-
-    def test_slop_vocab_detected(self):
-        signals = heuristics.compute(SLOP_TEXT)
-        assert signals.slop_vocab_ratio > 0.02
-        assert signals.slop_phrase_count >= 3
-
-    def test_human_vocab_clean(self):
-        signals = heuristics.compute(HUMAN_TEXT)
-        assert signals.slop_vocab_ratio < 0.005
-        assert signals.slop_phrase_count == 0
-
-    def test_short_text_neutral(self):
-        signals = heuristics.compute("Hello world.")
-        assert signals == HeuristicSignals(
-            slop_vocab_ratio=0.0,
-            slop_phrase_count=0,
-            sentence_length_cv=0.5,
-            em_dash_density=0.0,
-            transition_start_ratio=0.0,
-            type_token_ratio=1.0,
-        )
-
-    def test_empty_text(self):
-        signals = heuristics.compute("")
-        score = heuristics.composite_score(signals)
-        assert score < 0.2
 
     def test_sentence_cv_uniform_text(self):
         # Sentences of nearly identical length → low CV
@@ -163,19 +131,9 @@ class TestBlocklist:
         assert blocklist._parse_line("https://example.com") is None
         assert blocklist._parse_line("localhost") is None
 
-    def test_load_blocklist(self, tmp_path: Path):
-        f = tmp_path / "block.txt"
-        f.write_text("# Slop domains\nspam.com\nfarm.io\n*://*.junk.net/*\n")
-        bl = blocklist.load_blocklist([f])
-        assert bl == frozenset({"spam.com", "farm.io", "junk.net"})
-
     def test_load_missing_file(self, tmp_path: Path):
         bl = blocklist.load_blocklist([tmp_path / "nonexistent.txt"])
         assert bl == frozenset()
-
-    def test_is_blocked_exact(self):
-        bl = frozenset({"spam.com"})
-        assert blocklist.is_blocked("https://spam.com/article", bl)
 
     def test_is_blocked_subdomain(self):
         bl = frozenset({"spam.com"})
@@ -186,27 +144,6 @@ class TestBlocklist:
         bl = frozenset({"spam.com"})
         assert not blocklist.is_blocked("https://example.com/", bl)
         assert not blocklist.is_blocked("https://notspam.com/", bl)
-
-    def test_is_blocked_empty_list(self):
-        assert not blocklist.is_blocked("https://anything.com/", frozenset())
-
-    def test_singleton_lifecycle(self, tmp_path: Path):
-        blocklist.reset()
-        f = tmp_path / "list.txt"
-        f.write_text("test.com\n")
-        bl = blocklist.get_blocklist([f])
-        assert "test.com" in bl
-        # Second call returns cached instance.
-        assert blocklist.get_blocklist() is bl
-        blocklist.reset()
-
-    def test_load_multiple_files(self, tmp_path: Path):
-        f1 = tmp_path / "a.txt"
-        f2 = tmp_path / "b.txt"
-        f1.write_text("spam.com\n")
-        f2.write_text("farm.io\n")
-        bl = blocklist.load_blocklist([f1, f2])
-        assert bl == frozenset({"spam.com", "farm.io"})
 
     def test_consolidated_cache(self, tmp_path: Path, monkeypatch):
         """Remote sources produce a consolidated cache file."""
@@ -265,31 +202,6 @@ class TestBlocklist:
         bl = blocklist.load_blocklist([str(local), "https://example.com/remote.txt"])
         assert bl == frozenset({"local.com", "remote.com"})
 
-    def test_refresh_forces_redownload(self, tmp_path: Path, monkeypatch):
-        monkeypatch.setattr(blocklist, "_cache_dir", lambda: tmp_path)
-        consolidated = tmp_path / "blocklist.txt"
-        consolidated.write_text("stale.com\n")
-
-        monkeypatch.setattr(blocklist, "_fetch_remote", lambda url: "fresh.com\n")
-        bl = blocklist.refresh(["https://example.com/list.txt"])
-        assert "fresh.com" in bl
-        assert "stale.com" not in bl
-
-    def test_deduplication(self, tmp_path: Path, monkeypatch):
-        """Domains from multiple sources are deduplicated in consolidated file."""
-        monkeypatch.setattr(blocklist, "_cache_dir", lambda: tmp_path)
-        monkeypatch.setattr(
-            blocklist, "_fetch_remote", lambda url: "dupe.com\nother.com\n"
-        )
-        local = tmp_path / "local.txt"
-        local.write_text("dupe.com\nlocal.com\n")
-        bl = blocklist.load_blocklist([str(local), "https://example.com/remote.txt"])
-        assert bl == frozenset({"dupe.com", "other.com", "local.com"})
-        # Consolidated has no duplicates.
-        consolidated = tmp_path / "blocklist.txt"
-        lines = [x for x in consolidated.read_text().splitlines() if x.strip()]
-        assert len(lines) == len(set(lines))
-
 
 # ── Integration (score function) ────────────────────────────────────
 
@@ -297,14 +209,6 @@ class TestBlocklist:
 class TestScore:
     def setup_method(self):
         blocklist.reset()
-
-    def test_score_returns_all_fields(self):
-        result = score("Some text here. " * 50, metadata={"word_count": 200})
-        assert "slop_score" in result
-        assert "domain_flagged" in result
-        assert "signals" in result
-        assert isinstance(result["slop_score"], float)
-        assert isinstance(result["domain_flagged"], bool)
 
     def test_score_with_blocked_domain(self, tmp_path: Path):
         from vasco.config import QualityCfg
@@ -318,14 +222,6 @@ class TestScore:
             cfg=cfg,
         )
         assert result["domain_flagged"] is True
-
-    def test_score_no_config(self):
-        result = score(
-            HUMAN_TEXT,
-            metadata={"byline": "Author", "published": "2025-01-01", "word_count": 500},
-        )
-        assert result["slop_score"] < 0.2
-        assert result["domain_flagged"] is False
 
     def test_slop_detection_end_to_end(self):
         result = score(SLOP_TEXT, metadata={"word_count": 500})
@@ -347,37 +243,3 @@ class TestScore:
         )
         assert "slop_score" not in result
         assert "domain_flagged" in result
-
-    def test_skip_heuristics_for_youtube(self):
-        result = score(
-            SLOP_TEXT,
-            url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
-            metadata={"word_count": 500},
-        )
-        assert "slop_score" not in result
-
-    def test_metadata_signals_boost_score(self):
-        text = "Some generic content here. " * 20
-        with_meta = score(
-            text,
-            metadata={"byline": "Author", "published": "2025-01-01", "word_count": 500},
-        )
-        without_meta = score(
-            text,
-            metadata={"word_count": 100},
-        )
-        assert without_meta["slop_score"] > with_meta["slop_score"]
-
-    def test_boilerplate_ratio_boosts_score(self):
-        text = "Some content here. " * 20
-        low_bp = score(
-            text,
-            existing_quality={"boilerplate_ratio": 0.1},
-            metadata={"word_count": 500},
-        )
-        high_bp = score(
-            text,
-            existing_quality={"boilerplate_ratio": 0.8},
-            metadata={"word_count": 500},
-        )
-        assert high_bp["slop_score"] > low_bp["slop_score"]

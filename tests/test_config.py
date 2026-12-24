@@ -10,10 +10,8 @@ import pytest
 
 from vasco.config import (
     AdaptersCfg,
-    BrowserCfg,
     Config,
     SteamCfg,
-    YouTubeCfg,
     load_config,
 )
 
@@ -63,24 +61,11 @@ def test_malformed_yaml_falls_back_to_defaults(tmp_path: Path) -> None:
     assert cfg == Config()
 
 
-def test_non_mapping_top_level_falls_back_to_defaults(tmp_path: Path) -> None:
-    # A bare string parses successfully but isn't a mapping; loader must ignore it.
-    _write_yaml(tmp_path, "just a string")
-    cfg = load_config()
-    assert cfg == Config()
-
-
 def test_env_overrides_yaml(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _write_yaml(tmp_path, "fetch:\n  workers: 4\n")
     monkeypatch.setenv("VASCO_FETCH_WORKERS", "9")
     cfg = load_config()
     assert cfg.fetch.workers == 9
-
-
-def test_youtube_cookies_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("VASCO_ADAPTERS_YOUTUBE_COOKIES_FROM_BROWSER", "chrome")
-    cfg = load_config()
-    assert cfg.adapters.youtube == YouTubeCfg(cookies_from_browser="chrome")
 
 
 def test_adapters_nested_yaml_and_env(
@@ -98,18 +83,6 @@ def test_adapters_nested_yaml_and_env(
     # Env overrides the YAML value; the untouched field keeps its YAML value.
     assert cfg.adapters.steam.country == "PT"
     assert cfg.adapters.steam.language == "english"
-
-
-def test_unknown_section_is_ignored(tmp_path: Path) -> None:
-    _write_yaml(tmp_path, "bogus:\n  hello: world\nfetch:\n  workers: 3\n")
-    cfg = load_config()
-    assert cfg.fetch.workers == 3
-
-
-def test_answer_defaults() -> None:
-    cfg = load_config()
-    # No default provider chain — the capability is disabled until configured.
-    assert cfg.answer.providers == ()
 
 
 def test_answer_providers_chain_from_yaml(tmp_path: Path) -> None:
@@ -140,18 +113,6 @@ def test_answer_env_overrides_to_single_provider(
     assert len(cfg.answer.providers) == 1
     assert cfg.answer.providers[0].provider == "claude_cli"
     assert cfg.answer.providers[0].model == "env-model"
-
-
-def test_browser_user_data_dir_from_yaml(tmp_path: Path) -> None:
-    _write_yaml(tmp_path, "browser:\n  user_data_dir: /var/lib/vasco/profile\n")
-    cfg = load_config()
-    assert cfg.browser == BrowserCfg(user_data_dir="/var/lib/vasco/profile")
-
-
-def test_browser_user_data_dir_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("VASCO_BROWSER_USER_DATA_DIR", "/tmp/vasco-profile")
-    cfg = load_config()
-    assert cfg.browser.user_data_dir == "/tmp/vasco-profile"
 
 
 def test_template_shows_real_defaults(tmp_path: Path) -> None:

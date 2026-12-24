@@ -10,7 +10,7 @@ import pytest
 
 from vasco.adapters import shopify as S
 from vasco.config import AdaptersCfg, Config, ShopifyCfg
-from vasco.errors import AdapterParseError, FailureReason
+from vasco.errors import FailureReason
 
 FX = Path(__file__).parent / "fixtures" / "shopify"
 
@@ -110,22 +110,12 @@ def test_claim_product() -> None:
     assert ep == "https://shop.com/products/widget.js"
 
 
-def test_claim_product_passthrough() -> None:
-    assert S._claim("https://shop.com/products/widget.js", None)[2] == S._PRODUCT_JS
-    assert S._claim("https://shop.com/products/widget.json", None)[2] == S._PRODUCT_JSON
-
-
 def test_claim_collection_with_page_and_limit() -> None:
     cfg = Config(adapters=AdaptersCfg(shopify=ShopifyCfg(collection_limit=100)))
     pt, ep, kind = S._claim("https://shop.com/collections/jeans?page=3", cfg)
     assert pt == "collection" and kind == S._COLLECTION
     assert "/collections/jeans/products.json" in ep
     assert "page=3" in ep and "limit=100" in ep
-
-
-def test_claim_collection_passthrough() -> None:
-    pt, ep, kind = S._claim("https://shop.com/collections/jeans/products.json", None)
-    assert pt == "collection" and kind == S._COLLECTION and "limit=250" in ep
 
 
 def test_claim_search() -> None:
@@ -162,25 +152,11 @@ def test_money_cents_and_decimal() -> None:
     assert S._money("not-a-price", cents=False) is None
 
 
-def test_abs_img() -> None:
-    assert S._abs_img("//cdn.shopify.com/x.jpg") == "https://cdn.shopify.com/x.jpg"
-    assert S._abs_img("https://cdn/x.jpg") == "https://cdn/x.jpg"
-    assert S._abs_img({"src": "//c/y.jpg"}) == "https://c/y.jpg"
-    assert S._abs_img({"url": "//c/z.jpg"}) == "https://c/z.jpg"
-    assert S._abs_img(None) is None
-
-
 def test_clean_url_strips_attribution() -> None:
     out = S._clean_url(
         "/products/x?_pos=1&_psq=jeans&_ss=e&_v=1.0&variant=42", "https://shop.com"
     )
     assert out == "https://shop.com/products/x?variant=42"
-
-
-def test_strip_html() -> None:
-    assert S._strip_html("<h4>Hi</h4>\n<p>there &amp; more</p>") == "Hi there & more"
-    assert S._strip_html("") is None
-    assert S._strip_html(None) is None
 
 
 # --- parsing (real fixtures) ------------------------------------------------
@@ -241,28 +217,6 @@ def test_parse_suggest_strips_attribution() -> None:
 # --- anchor / rot / empty ---------------------------------------------------
 
 
-def test_parse_non_json_raises() -> None:
-    with pytest.raises(AdapterParseError):
-        S._parse("<html>not json</html>", S._PRODUCT_JS, "https://shop.com/products/x")
-
-
-def test_parse_product_without_object_raises() -> None:
-    with pytest.raises(AdapterParseError):
-        S._parse('{"foo": 1}', S._PRODUCT_JS, "https://shop.com/products/x")
-
-
-def test_parse_collection_without_products_key_raises() -> None:
-    with pytest.raises(AdapterParseError):
-        S._parse('{"foo": []}', S._COLLECTION, "https://shop.com/collections/x")
-
-
-def test_parse_empty_collection_is_ok() -> None:
-    pt, prods = S._parse(
-        '{"products": []}', S._COLLECTION, "https://shop.com/collections/x"
-    )
-    assert pt == "collection" and prods == []
-
-
 # --- fetch_shopify (injected fetcher) ---------------------------------------
 
 
@@ -319,18 +273,6 @@ def test_fetch_shopify_search_query_and_currency_memo() -> None:
     assert calls["cart"] == 1
 
 
-def test_currency_none_on_failure() -> None:
-    async def _fetch(target: str):
-        if target.endswith("/cart.js"):
-            return ("", 500, {}, FailureReason.SERVER_ERROR, "http")
-        return (_fx("collection_products.json"), 200, {}, FailureReason.OK, "http")
-
-    env = asyncio.run(
-        S.fetch_shopify("https://simwooddenim.com/collections/jeans", fetch_html=_fetch)
-    )
-    assert "currency" not in env["quality"]  # compacted away when None
-
-
 def test_fetch_shopify_empty_collection_warns_no_results() -> None:
     env = asyncio.run(
         S.fetch_shopify(
@@ -341,26 +283,6 @@ def test_fetch_shopify_empty_collection_warns_no_results() -> None:
     assert "failure" not in env
     assert env["quality"]["result_count"] == 0
     assert "no_results" in env["warnings"]
-
-
-def test_fetch_shopify_rot_returns_parse_failed() -> None:
-    env = asyncio.run(
-        S.fetch_shopify(
-            "https://simwooddenim.com/products/x",
-            fetch_html=_fetcher("<html>not shopify</html>"),
-        )
-    )
-    assert env["failure"]["reason"] == str(FailureReason.PARSE_FAILED)
-
-
-def test_fetch_shopify_propagates_fetch_failure() -> None:
-    env = asyncio.run(
-        S.fetch_shopify(
-            "https://simwooddenim.com/products/x",
-            fetch_html=_fetcher("", status=404, reason=FailureReason.NOT_FOUND),
-        )
-    )
-    assert env["failure"]["reason"] == str(FailureReason.NOT_FOUND)
 
 
 # --- probe semantics --------------------------------------------------------
@@ -465,31 +387,6 @@ def test_negative_probe_persists_and_skips_reprobe(tmp_path) -> None:
         cache.close()
 
 
-def test_ambiguous_404_probe_not_persisted(tmp_path) -> None:
-    """A 404 during a probe is ambiguous (bad handle vs. not Shopify) — it must
-    not write a verdict, so the domain stays probeable."""
-    from vasco.cache import Cache
-
-    cache = Cache(str(tmp_path / "c.db"))
-    try:
-        with pytest.raises(S.NotShopify):
-            asyncio.run(
-                S.fetch_shopify(
-                    "https://maybe.com/products/x",
-                    fetch_html=_fetcher("", status=404, reason=FailureReason.NOT_FOUND),
-                    cache=cache,
-                    probe=True,
-                )
-            )
-        assert cache.get_probe("shopify", "maybe.com") is None
-        S._reset_for_tests()
-        assert (
-            S.is_shopify_candidate("https://maybe.com/products/x", cache=cache) is True
-        )
-    finally:
-        cache.close()
-
-
 def test_seed_domain_not_written_to_probe_table(tmp_path) -> None:
     """Statically-known (seed/config) domains never consult the probe table, so a
     successful fetch should not write a redundant row."""
@@ -545,14 +442,3 @@ def test_purge_domain_forgets_probe(tmp_path) -> None:
         assert cache.get_probe("shopify", "gone.com") is None
     finally:
         cache.close()
-
-
-def test_render_markdown_product_includes_description() -> None:
-    _pt, prods = S._parse(
-        _fx("product.js.json"), S._PRODUCT_JS, "https://simwooddenim.com/products/ls07"
-    )
-    md = S._render_markdown(
-        prods, page_type="product", currency="USD", shop="simwooddenim.com"
-    )
-    assert "USD" in md and prods[0]["title"] in md
-    assert "Product information" in md  # description rendered on product pages

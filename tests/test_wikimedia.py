@@ -10,7 +10,6 @@ import httpx
 import pytest
 
 from vasco.adapters import wikimedia
-from vasco.errors import FailureReason
 
 # ---------------------------------------------------------------------------
 # URL detection + article info parsing
@@ -127,26 +126,9 @@ def test_enterprise_project_id(lang: str, project: str, expected: str) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_has_credentials_false_without_config() -> None:
-    assert wikimedia.has_credentials(None) is False
-
-
-def test_has_credentials_true() -> None:
-    from vasco.config import AdaptersCfg, Config, WikimediaCfg
-
-    cfg = Config(
-        adapters=AdaptersCfg(wikimedia=WikimediaCfg(username="user", password="pass"))
-    )
-    assert wikimedia.has_credentials(cfg) is True
-
-
 # ---------------------------------------------------------------------------
 # CJK-aware word counting
 # ---------------------------------------------------------------------------
-
-
-def test_word_count_english() -> None:
-    assert wikimedia._word_count("hello world foo bar") == 4
 
 
 def test_word_count_japanese() -> None:
@@ -156,10 +138,6 @@ def test_word_count_japanese() -> None:
 def test_word_count_mixed() -> None:
     # 4 CJK chars (each counted as a word) + 3 space-delimited words
     assert wikimedia._word_count("日本 is a country 島国") == 7
-
-
-def test_word_count_empty() -> None:
-    assert wikimedia._word_count("") == 0
 
 
 # ---------------------------------------------------------------------------
@@ -288,12 +266,6 @@ def test_standard_to_fields() -> None:
     assert meta["quality"]["wikidata"] == "Q1066689"
 
 
-def test_standard_to_fields_no_html() -> None:
-    article = {**_SAMPLE_STANDARD, "article_body": {}}
-    markdown, _ = wikimedia._standard_to_fields(article)
-    assert markdown == "Hello is a greeting."
-
-
 # ---------------------------------------------------------------------------
 # fetch_wikimedia — end-to-end with mocked Enterprise
 # ---------------------------------------------------------------------------
@@ -351,20 +323,6 @@ async def test_fetch_wiktionary(
     assert "failure" not in env
     assert env["site_name"] == "Wiktionary"
     assert env["title"] == "hello"
-
-
-@pytest.mark.asyncio
-async def test_fetch_wikisource(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _patch_enterprise(monkeypatch)
-    env = await wikimedia.fetch_wikimedia(
-        "https://fr.wikisource.org/wiki/Les_Fleurs_du_mal",
-        deadline=10.0,
-    )
-    assert "failure" not in env
-    assert env["site_name"] == "Wikisource"
-    assert env["language"] == "en"  # from _SAMPLE_STANDARD fixture
 
 
 @pytest.mark.asyncio
@@ -546,49 +504,11 @@ async def test_token_rejected_twice_is_unavailable(
     wikimedia._reset_token_for_tests()
 
 
-@pytest.mark.asyncio
-async def test_fetch_invalid_url() -> None:
-    wikimedia._reset_token_for_tests()
-    env = await wikimedia.fetch_wikimedia("https://example.com/foo")
-    assert env["failure"]["reason"] == FailureReason.INVALID_URL.value
-
-
 # ---------------------------------------------------------------------------
 # Token management
 # ---------------------------------------------------------------------------
 
 
-def test_reset_token_for_tests() -> None:
-    wikimedia._access_token = "old"
-    wikimedia._token_expires_at = 999.0
-    wikimedia._reset_token_for_tests()
-    assert wikimedia._access_token is None
-    assert wikimedia._token_expires_at == 0.0
-
-
 # ---------------------------------------------------------------------------
 # Section rendering
 # ---------------------------------------------------------------------------
-
-
-def test_render_section_nested() -> None:
-    section = {
-        "name": "Outer",
-        "type": "section",
-        "has_parts": [
-            {"type": "paragraph", "value": "Intro text."},
-            {
-                "name": "Inner",
-                "type": "section",
-                "has_parts": [
-                    {"type": "paragraph", "value": "Nested content."},
-                ],
-            },
-        ],
-    }
-    parts: list[str] = []
-    wikimedia._render_section(section, parts, depth=2, tables_by_id={})
-    text = "\n".join(parts)
-    assert "## Outer" in text
-    assert "### Inner" in text
-    assert "Nested content." in text

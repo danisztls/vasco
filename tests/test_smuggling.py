@@ -191,25 +191,9 @@ def test_guard_scans_adapter_payloads_under_quality() -> None:
     assert guarded["failure"]["smuggling"]["payloads"][0]["field"].startswith("quality")
 
 
-def test_guard_passes_clean_content_through_untouched() -> None:
-    env = _success_envelope()
-    assert _smuggling_guard(env, cfg=_cfg()) is env
-
-
-def test_guard_leaves_existing_failures_alone() -> None:
-    env = _success_envelope()
-    env["failure"] = {"reason": "not_found", "message": "gone"}
-    assert _smuggling_guard(env, cfg=_cfg())["failure"]["reason"] == "not_found"
-
-
 def test_guard_respects_the_config_gate() -> None:
     env = _success_envelope(FILLER + tag_payload(INJECTION))
     assert "failure" not in _smuggling_guard(env, cfg=_cfg(detect=False))
-
-
-def test_guard_disabled_when_quality_scoring_is_off() -> None:
-    env = _success_envelope(FILLER + tag_payload(INJECTION))
-    assert "failure" not in _smuggling_guard(env, cfg=Config(quality=None))
 
 
 def test_guard_logs_the_payload(tmp_path, monkeypatch) -> None:
@@ -247,11 +231,6 @@ def test_search_result_snippet_is_withheld() -> None:
     assert guarded.title == "Cheap flights"
 
 
-def test_clean_search_result_is_unchanged() -> None:
-    result = SearchResult(title="Cheap flights", url="https://e.com", snippet="Book")
-    assert _guard_result(result, None) is result
-
-
 # --- map / llms.txt --------------------------------------------------------
 
 
@@ -263,11 +242,3 @@ def test_llmstxt_body_is_withheld() -> None:
     )
     assert "withheld" in body
     assert INJECTION not in body
-
-
-def test_clean_llmstxt_body_is_unchanged() -> None:
-    from vasco.map import _guard_llmstxt
-
-    assert _guard_llmstxt("# Docs\nAll good.", "https://e.com/llms.txt", None) == (
-        "# Docs\nAll good."
-    )

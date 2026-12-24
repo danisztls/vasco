@@ -221,23 +221,6 @@ geoip = [
 ]
 
 [[package]]
-name = "camoufox"
-version = "0.5.11"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "camoucat" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/20/0f/19fa1bba4166e2298d816fb6a5a4f6d71b0f13cf808f3fe0b5fef835e394/camoufox-0.5.11.tar.gz", hash = "sha256:e041e9fd9528a03523ed1a51f63920e9abed0ab3e9241b734567d98de9e93449", size = 2779, upload-time = "2026-12-13T16:36:20.956Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/64/5b/9c031fe81a72459f92eaab1c00d05c6b398800846ddd33e33f1539caa828/camoufox-0.5.11-py3-none-any.whl", hash = "sha256:a356386322c81da979c6fb1981f1f12c6d12637de3dce9372045216acaee919a", size = 4482, upload-time = "2026-12-13T16:36:20.018Z" },
-]
-
-[package.optional-dependencies]
-geoip = [
-    { name = "camoucat", extra = ["geoip"] },
-]
-
-[[package]]
 name = "certifi"
 version = "2026.11.20"
 source = { registry = "https://pypi.org/simple" }
@@ -2950,8 +2933,8 @@ name = "secretstorage"
 version = "3.5.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "cryptography" },
-    { name = "jeepney" },
+    { name = "cryptography", marker = "sys_platform != 'win32'" },
+    { name = "jeepney", marker = "sys_platform != 'win32'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/1c/03/e834bcd866f2f8a49a85eaff47340affa3bfa391ee9912a952a1faa68c7b/secretstorage-3.5.0.tar.gz", hash = "sha256:f04b8e4689cbce351744d5537bf6b1329c6fc68f91fa666f60a380edddcd11be", size = 19884, upload-time = "2025-11-23T19:02:53.191Z" }
 wheels = [
@@ -3419,7 +3402,7 @@ dependencies = [
 
 [package.optional-dependencies]
 browser = [
-    { name = "camoufox", extra = ["geoip"] },
+    { name = "camoucat", extra = ["geoip"] },
 ]
 dev = [
     { name = "pytest" },
@@ -3441,7 +3424,7 @@ requires-dist = [
     { name = "anthropic", specifier = ">=2.3.0" },
     { name = "beautifulsoup4", specifier = ">=4.12" },
     { name = "brotli", specifier = ">=1.1" },
-    { name = "camoufox", extras = ["geoip"], marker = "extra == 'browser'", specifier = ">=0.5.5" },
+    { name = "camoucat", extras = ["geoip"], marker = "extra == 'browser'", specifier = ">=0.5.12" },
     { name = "ddgs", specifier = ">=9.0" },
     { name = "httpx", extras = ["http2"], specifier = ">=0.27" },
     { name = "mcp", specifier = ">=2.0" },

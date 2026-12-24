@@ -5,7 +5,7 @@
 
 Three targets, all regenerated on demand:
 
-- Camoufox browser bundles other than the active one. An upgrade installs the
+- Camoucat browser bundles other than the active one. An upgrade installs the
   new bundle beside the old one and never removes it.
 - Runtime fontconfig files generated for those bundles.
 - The persistent profile's caches, named by an allowlist so that anything
@@ -47,15 +47,15 @@ _FLOCK = "hhqqi"
 _FONTCONFIG_DIR = re.compile(r"<dir>([^<]+)</dir>")
 
 
-def _camoufox_state() -> tuple[Path, Path | None, list[Path]] | None:
+def _camoucat_state() -> tuple[Path, Path | None, list[Path]] | None:
     """(install dir, bundle the next launch uses, installed bundles); None without the extra.
 
-    Asks camoufox rather than reading its config.json: a release's pinned build
-    outranks ``active_version``, so only camoufox knows which bundle launches.
+    Asks camoucat rather than reading its config.json: a release's pinned build
+    outranks ``active_version``, so only camoucat knows which bundle launches.
     """
     try:
-        from camoufox.multiversion import get_active_path, list_installed
-        from camoufox.pkgman import INSTALL_DIR
+        from camoucat.multiversion import get_active_path, list_installed
+        from camoucat.pkgman import INSTALL_DIR
     except ImportError:
         return None
     return Path(INSTALL_DIR), get_active_path(), [i.path for i in list_installed()]
@@ -149,9 +149,9 @@ def _stale_fontconfigs(install_dir: Path, kept: set[Path]) -> list[Path]:
 
 
 def _plan_browsers() -> dict[str, Any]:
-    state = _camoufox_state()
+    state = _camoucat_state()
     if state is None:
-        return {"status": "camoufox_not_installed", "targets": []}
+        return {"status": "camoucat_not_installed", "targets": []}
     install_dir, active, installed = state
     if active is None:
         # Without knowing what launches next, every bundle might be the one needed.

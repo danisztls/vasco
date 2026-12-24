@@ -1,9 +1,9 @@
 # SPDX-FileCopyrightText: 2026 Daniel de Souza
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-"""Persistent Camoufox browser server over a UNIX socket.
+"""Persistent Camoucat browser server over a UNIX socket.
 
-Owns one Camoufox browser, serves fetch requests from any local consumer
+Owns one Camoucat browser, serves fetch requests from any local consumer
 (MCP server, claudinho, CLI). The browser stays warm between requests.
 
 Protocol: length-prefixed JSON over UNIX socket.
@@ -53,7 +53,7 @@ _MOBILE_USER_AGENT = (
 _MOBILE_VIEWPORT = {"width": 393, "height": 852}
 
 # --- Concurrency + lifecycle limits ------------------------------------------
-# Camoufox's patched Firefox deadlocks when `new_page()`/`new_context()` run
+# Camoucat's patched Firefox deadlocks when `new_page()`/`new_context()` run
 # concurrently on one shared browser (daijro/camoufox#279, #553): the loser's
 # `goto` never resolves while the process stays connected — the silent wedge.
 # `_CREATE_LOCK` serializes *creation only* (navigation stays concurrent) and is
@@ -337,7 +337,7 @@ async def _install_route(
     """Install a `page.route` handler that aborts image requests (when
     `block_images`) and/or third-party tracker requests (when `netblock`).
 
-    `block_images` lives here rather than as a Camoufox launch pref so it can be
+    `block_images` lives here rather than as a Camoucat launch pref so it can be
     *suspended at runtime* (`page.unroute`) — a human solving an image-based
     captcha needs the puzzle image to render (see `_enable_images_for_solve`). For
     netblock, first-party requests (same registered domain as `url`) always pass,
@@ -604,7 +604,7 @@ async def fetch_page(
     context = None
     handed_to_human = False
     # Serialize page/context creation: concurrent `new_page`/`new_context` on one
-    # shared Camoufox deadlock it. The lock is held only for creation — navigation
+    # shared Camoucat deadlock it. The lock is held only for creation — navigation
     # below runs concurrently, so throughput is unaffected.
     async with _CREATE_LOCK:
         if mobile and not is_persistent:
@@ -726,21 +726,21 @@ async def _fetch_page(
     )
 
 
-# Camoufox accepts only these lowercase OS personas (camoufox.utils.check_valid_os).
-_VALID_CAMOUFOX_OS = frozenset({"windows", "macos", "linux"})
-_HOST_OS_TO_CAMOUFOX = {"Linux": "linux", "Darwin": "macos", "Windows": "windows"}
+# Camoucat accepts only these lowercase OS personas (camoucat.utils.check_valid_os).
+_VALID_CAMOUCAT_OS = frozenset({"windows", "macos", "linux"})
+_HOST_OS_TO_CAMOUCAT = {"Linux": "linux", "Darwin": "macos", "Windows": "windows"}
 
 
 def _resolve_spoof_os(spoof_os: str) -> str:
-    """Resolve the Camoufox OS persona: an explicit valid config value, else the
+    """Resolve the Camoucat OS persona: an explicit valid config value, else the
     host OS. Matching the host keeps the spoofed fonts/UA/platform coherent with
     what's actually installed (a Windows persona on a Linux box renders Linux fonts
     for whitelisted Windows names — a fingerprint tell). Unknown hosts → linux,
     the deployment default."""
     val = (spoof_os or "").strip().lower()
-    if val in _VALID_CAMOUFOX_OS:
+    if val in _VALID_CAMOUCAT_OS:
         return val
-    return _HOST_OS_TO_CAMOUFOX.get(platform.system(), "linux")
+    return _HOST_OS_TO_CAMOUCAT.get(platform.system(), "linux")
 
 
 def _resolve_user_data_dir(raw: str) -> str:
@@ -752,7 +752,7 @@ def _resolve_user_data_dir(raw: str) -> str:
 
 
 def _build_launch_kwargs(cfg: Any | None) -> tuple[dict[str, Any], bool]:
-    """Resolve Camoufox launch kwargs and whether we run a persistent context."""
+    """Resolve Camoucat launch kwargs and whether we run a persistent context."""
     headless: bool | str = True
     locale = "en-US"
     user_data_dir = ""
@@ -790,7 +790,7 @@ def _build_launch_kwargs(cfg: Any | None) -> tuple[dict[str, Any], bool]:
     kwargs: dict[str, Any] = {
         "headless": "virtual" if virtual_display else headless,
         "locale": (locale,),
-        # Match the host OS so the Camoufox fingerprint (fonts/UA/platform) is
+        # Match the host OS so the Camoucat fingerprint (fonts/UA/platform) is
         # coherent with what's actually installed (see _resolve_spoof_os).
         "os": _resolve_spoof_os(spoof_os),
     }
@@ -800,9 +800,9 @@ def _build_launch_kwargs(cfg: Any | None) -> tuple[dict[str, Any], bool]:
         kwargs["disable_coop"] = True
     # Force engine-level image loading ON so the per-page `page.route` handler in
     # `_install_route` stays the *sole* image gate (mirrors the
-    # exclude_addons=[UBO] decision). block_images is intentionally NOT a Camoufox
+    # exclude_addons=[UBO] decision). block_images is intentionally NOT a Camoucat
     # launch pref — it's route-applied so a manual captcha solve can re-enable
-    # images mid-session (an engine pref can't be undone then). But Camoufox's own
+    # images mid-session (an engine pref can't be undone then). But Camoucat's own
     # `block_images=True` writes `permissions.default.image=2` into the *persistent
     # profile*, where it lingers as a relic and silently blocks every image (incl.
     # captcha tiles) regardless of vasco's config. Re-asserting =1 each launch
@@ -827,7 +827,7 @@ def _force_x11_for_virtual_display() -> None:
     session. With it set, ``headless="virtual"`` still starts an Xvfb, but Firefox
     renders to the *real* Wayland compositor instead, popping visible browser
     windows on the user's desktop (Xvfb only isolates the X11 path, not Wayland).
-    The server itself never needs a display, so scrub both display vars (Camoufox
+    The server itself never needs a display, so scrub both display vars (Camoucat
     sets its own ``DISPLAY=:N`` for the Xvfb it creates) and force the X11 backend.
     Bonus: if the Xvfb ever fails to start, the browser then can't fall back to the
     real desktop either — it just fails to launch.
@@ -838,7 +838,7 @@ def _force_x11_for_virtual_display() -> None:
 
 
 # --- Managed display for manual (VNC) solving ---------------------------------
-# When manual_solve is on, vasco runs its OWN sized Xvfb (Camoufox's built-in
+# When manual_solve is on, vasco runs its OWN sized Xvfb (Camoucat's built-in
 # headless="virtual" display is 1x1 — fine for headless scraping, useless for
 # VNC) plus an x11vnc server on loopback, so a human can connect and solve a
 # challenge the auto-solver can't. The port is stashed module-side so the notify
@@ -993,7 +993,7 @@ def _kill_browser_processes() -> None:
 
     Best-effort and dependency-free (Linux ``/proc``, no psutil): walk ``/proc``
     to find every descendant of this process and SIGKILL it: the Playwright node
-    driver + ``camoufox-bin`` + content-process tree. The manual-solve display
+    driver + ``camoucat-bin`` + content-process tree. The manual-solve display
     (``_PROTECTED_PIDS``) is skipped along with its subtree, since it serves every
     launch, not just the wedged one. All errors are swallowed — this is a
     last-resort reclaim after a wedged close.
@@ -1037,7 +1037,7 @@ def _kill_browser_processes() -> None:
 
 
 class _BrowserSupervisor:
-    """Owns the long-lived Camoufox browser and relaunches it when it dies.
+    """Owns the long-lived Camoucat browser and relaunches it when it dies.
 
     A single browser serving every consumer is a single point of failure: a
     renderer crash (some sites OOM or crash the tab) or a suspend/resume cycle
@@ -1079,11 +1079,11 @@ class _BrowserSupervisor:
         return True
 
     async def _launch_locked(self) -> None:
-        from camoufox import DefaultAddons
-        from camoufox.async_api import AsyncCamoufox
+        from camoucat import DefaultAddons
+        from camoucat.async_api import AsyncCamoucat
 
-        # Camoufox injects uBlock Origin as a default addon on *every* launch
-        # (camoufox.addons.DefaultAddons.UBO, re-added even if removed by hand).
+        # Camoucat injects uBlock Origin as a default addon on *every* launch
+        # (camoucat.addons.DefaultAddons.UBO, re-added even if removed by hand).
         # Exclude it so vasco's own third-party netblock (page.route) is the sole
         # ad/tracker blocker — keeps the extension fingerprint off the stealth
         # tier, per the "decided against the uBlock extension" invariant. Set once
@@ -1091,7 +1091,7 @@ class _BrowserSupervisor:
         self._kwargs.setdefault("exclude_addons", [DefaultAddons.UBO])
 
         try:
-            self._cm = AsyncCamoufox(**self._kwargs)
+            self._cm = AsyncCamoucat(**self._kwargs)
             self._browser = await self._cm.__aenter__()
         except Exception as exc:
             # Persistent profile still locked by the dying process — fall back to
@@ -1104,7 +1104,7 @@ class _BrowserSupervisor:
                     if k not in ("persistent_context", "user_data_dir")
                 }
                 self.is_persistent = False
-                self._cm = AsyncCamoufox(**fallback)
+                self._cm = AsyncCamoucat(**fallback)
                 self._browser = await self._cm.__aenter__()
             else:
                 self._cm = None
@@ -1208,9 +1208,9 @@ def _prune_old_browsers() -> None:
 
 async def run_server(cfg: Any | None = None) -> None:
     try:
-        import camoufox.async_api  # noqa: F401
+        import camoucat.async_api  # noqa: F401
     except ImportError:
-        log.error("camoufox is not installed")
+        log.error("camoucat is not installed")
         return
 
     global _VNC_PORT
@@ -1248,7 +1248,7 @@ async def run_server(cfg: Any | None = None) -> None:
         except (TypeError, ValueError):
             pass
 
-    # Display setup. manual_solve needs a *viewable* display (Camoufox's built-in
+    # Display setup. manual_solve needs a *viewable* display (Camoucat's built-in
     # virtual display is 1x1), so vasco runs its own sized Xvfb + x11vnc and points
     # the browser at it; this also keeps it off the real (Wayland) desktop.
     managed: tuple[subprocess.Popen, subprocess.Popen | None] | None = None
@@ -1272,7 +1272,7 @@ async def run_server(cfg: Any | None = None) -> None:
             _VNC_PORT,
         )
     elif kwargs.get("headless") == "virtual":
-        # Must run before Camoufox launches: keep the headful Xvfb browser off the
+        # Must run before Camoucat launches: keep the headful Xvfb browser off the
         # real (Wayland) desktop. See _force_x11_for_virtual_display.
         _force_x11_for_virtual_display()
 
@@ -1294,7 +1294,7 @@ async def run_server(cfg: Any | None = None) -> None:
         sock.unlink()
 
     locale = kwargs.get("locale", ("en-US",))
-    log.info("launching camoufox (locale=%s, persistent=%s)", locale, is_persistent)
+    log.info("launching camoucat (locale=%s, persistent=%s)", locale, is_persistent)
     supervisor = _BrowserSupervisor(kwargs, is_persistent)
     await supervisor.start()
     # Only now: the launch may have just installed a new bundle, and an upgrade

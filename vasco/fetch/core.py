@@ -206,7 +206,7 @@ def _looks_like_timeout(exc: BaseException) -> bool:
 
 
 def _looks_like_bot_block(exc: BaseException) -> bool:
-    """Heuristic: did Camoufox lose the page mid-load?
+    """Heuristic: did Camoucat lose the page mid-load?
 
     Playwright surfaces anti-bot tear-downs as connection/target-closed errors
     rather than HTTP statuses, so a transport exception during browser fetch is
@@ -223,7 +223,7 @@ async def _browser_fetch(
     cfg: Any | None = None,
     mobile: bool = False,
 ) -> tuple[str, int, dict[str, str]]:
-    """Browser-tier fetch via the Camoufox singleton.
+    """Browser-tier fetch via the Camoucat singleton.
 
     When `mobile=True`, the page runs in a fresh mobile context (iOS Safari
     UA + iPhone viewport + touch). Used as a recovery tier when the regular

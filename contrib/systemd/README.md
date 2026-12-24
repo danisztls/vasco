@@ -2,7 +2,7 @@
 
 Two **independent peer services** (neither owns the other):
 
-- **`vasco-browser.service`** — the persistent Camoufox browser server.
+- **`vasco-browser.service`** — the persistent Camoucat browser server.
 - **`vascod.service`** — the resident vasco daemon (`vasco serve`): the full fetch
   API over `$XDG_RUNTIME_DIR/vasco/vascod.sock`, with cross-consumer single-flight
   + per-domain rate-limiting. It connects to the browser server as a client.

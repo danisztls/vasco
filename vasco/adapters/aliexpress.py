@@ -7,7 +7,7 @@ AliExpress runs Alibaba's ``baxia``/``x5sec`` anti-bot stack: the plain HTTP tie
 only ever gets the ``_____tmd_____/punish`` redirect stub, and a *cold* browser
 context gets the ``nc`` slider captcha. The **warm persistent browser profile**
 (``vasco browser-server``'s ``user_data_dir``) carries an earned ``x5secdata``
-clearance plus a stable Camoufox fingerprint and is served real pages — so
+clearance plus a stable Camoucat fingerprint and is served real pages — so
 ``vasco/strategy.py`` seeds ``aliexpress.com`` to the **browser** tier. When the
 clearance sours, ``bot_detect`` now recognises the punish page (→
 ``BLOCKED_CAPTCHA``) and the browser server's manual-VNC solve flow can fire.

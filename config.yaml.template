@@ -24,7 +24,7 @@
 #   headless: true             # true | false
 #   locale: en-US              # browser UI locale
 #   spoof_os: ""               # "" = match host | windows | macos | linux
-#   prewarm: false             # MCP-only: warm Camoufox at server startup
+#   prewarm: false             # MCP-only: warm Camoucat at server startup
 #   user_data_dir: ""          # persistent profile dir; "" = ephemeral (no cookies)
 #   block_ads: true            # abort third-party ad/tracker requests (faster renders)
 #   network_blocklist_paths: []  # local files or remote URLs; [] = bundled default
@@ -35,7 +35,7 @@
 #   humanize: false            # human-like (Bezier) cursor movement; needed to click
 #   disable_coop: false        # allow clicking the cross-origin Turnstile iframe
 #   block_images: false        # skip image loading to cut headful render cost
-#   window: []                 # fixed [width, height]; [] = Camoufox random
+#   window: []                 # fixed [width, height]; [] = Camoucat random
 #   # --- Manual (human-in-the-loop) solving via VNC, for what auto-solve can't clear ---
 #   manual_solve: false        # the fetch fails right away; notify-send + keep the page open behind it for a human via VNC
 #   manual_solve_timeout: 60.0 # seconds to keep the page open; once solved, re-fetch with refresh to skip the cached block

@@ -35,7 +35,7 @@ class FetchCfg:
 class BrowserCfg:
     headless: bool = True
     locale: str = "en-US"
-    # Camoufox OS persona for the fingerprint (windows/macos/linux). Empty = match
+    # Camoucat OS persona for the fingerprint (windows/macos/linux). Empty = match
     # the host OS, so the spoofed fonts/UA/platform line up with what's actually
     # installed instead of claiming e.g. Windows on a Linux box (a coherence tell).
     spoof_os: str = ""
@@ -57,7 +57,7 @@ class BrowserCfg:
     humanize: bool = False  # human-like (Bezier) cursor movement; needed to click
     disable_coop: bool = False  # allow clicking the cross-origin Turnstile iframe
     block_images: bool = False  # skip image loading to cut headful render cost
-    window: tuple[int, int] = ()  # fixed window size; () = Camoufox random
+    window: tuple[int, int] = ()  # fixed window size; () = Camoucat random
     solve_turnstile: bool = False  # attempt the in-page challenge solve
     # --- Manual (human-in-the-loop) captcha solving via VNC ---------------------
     # When on: vasco runs its own sized Xvfb + x11vnc (loopback), and a challenge

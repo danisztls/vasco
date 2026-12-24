@@ -47,7 +47,7 @@ _ACCEPT_ENCODING = _supported_accept_encoding()
 BROWSER_MIN_BUDGET: float = 3.0
 
 # Same idea for the post-browser recovery tiers in the auto chain. Mobile
-# re-uses the running Camoufox instance, so the floor matches browser.
+# re-uses the running Camoucat instance, so the floor matches browser.
 # Wayback adds an Availability API round-trip on top of the snapshot fetch,
 # so it needs slightly more headroom.
 MOBILE_MIN_BUDGET: float = 3.0

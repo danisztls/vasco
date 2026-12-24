@@ -77,7 +77,7 @@ class BrowserServerUnavailable(RuntimeError):
     """The persistent browser server isn't reachable.
 
     The browser tier is a separate peer service (``vasco browser-server``) that
-    owns the Camoufox process; the client (``vasco/fetch/browser.py``) only
+    owns the Camoucat process; the client (``vasco/fetch/browser.py``) only
     proxies to it. Raised by ``BrowserPool`` when the server socket is missing
     or the handshake fails — there is no in-process browser fallback. The fetch
     chain turns this into a ``BROWSER_UNAVAILABLE`` failure and escalates to the

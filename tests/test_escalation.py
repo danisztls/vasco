@@ -119,7 +119,7 @@ def _make_browser(html: str, status: int = 200, headers: dict | None = None):
 
 
 def _disable_browser_close(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Skip the real Camoufox singleton close in `fetch_one` finally blocks."""
+    """Skip the real Camoucat singleton close in `fetch_one` finally blocks."""
     from vasco.fetch import browser as browser_mod
 
     class _NopPool:

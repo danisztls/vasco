@@ -34,12 +34,12 @@ CACHES = ("cache2/entries/ABC", "startupCache/startupCache.8.little")
 
 @pytest.fixture
 def install(tmp_path, monkeypatch):
-    """A camoufox cache holding an old and an active bundle, each with a fontconfig."""
-    root = tmp_path / "camoufox"
+    """A camoucat cache holding an old and an active bundle, each with a fontconfig."""
+    root = tmp_path / "camoucat"
     old, new = (root / "browsers" / "official" / v for v in (OLD, NEW))
     for bundle in (old, new):
         (bundle / "fonts").mkdir(parents=True)
-        (bundle / "camoufox-bin").write_bytes(b"x" * 8192)
+        (bundle / "camoucat-bin").write_bytes(b"x" * 8192)
     conf = root / "fontconfig"
     conf.mkdir()
     (conf / "fonts-old.conf").write_text(f"<dir>{old}/fonts/LMW</dir>")
@@ -47,7 +47,7 @@ def install(tmp_path, monkeypatch):
     (conf / "fonts-system.conf").write_text("<dir>/usr/share/fonts</dir>")
     monkeypatch.setattr(
         hk,
-        "_camoufox_state",
+        "_camoucat_state",
         lambda: (root, new, [b for b in (old, new) if b.exists()]),
     )
     monkeypatch.setattr(hk, "_running_executables", set)
@@ -72,7 +72,7 @@ def test_removes_old_bundle_and_its_fontconfig_only(install):
     report = hk.housekeep(_cfg())
 
     assert not install.old.exists()
-    assert (install.new / "camoufox-bin").exists()
+    assert (install.new / "camoucat-bin").exists()
     assert not (install.conf / "fonts-old.conf").exists()
     assert (install.conf / "fonts-new.conf").exists()
     assert (install.conf / "fonts-system.conf").exists()
@@ -83,7 +83,7 @@ def test_removes_old_bundle_and_its_fontconfig_only(install):
 def test_keeps_old_bundle_while_a_process_runs_from_it(install, monkeypatch):
     # An upgraded install whose server hasn't restarted yet.
     monkeypatch.setattr(
-        hk, "_running_executables", lambda: {install.old / "camoufox-bin"}
+        hk, "_running_executables", lambda: {install.old / "camoucat-bin"}
     )
 
     report = hk.housekeep(_cfg())
@@ -97,7 +97,7 @@ def test_keeps_old_bundle_while_a_process_runs_from_it(install, monkeypatch):
 def test_removes_nothing_without_an_active_version(install, monkeypatch):
     # e.g. the release's pinned build isn't installed: the next launch downloads it.
     monkeypatch.setattr(
-        hk, "_camoufox_state", lambda: (install.root, None, [install.old, install.new])
+        hk, "_camoucat_state", lambda: (install.root, None, [install.old, install.new])
     )
 
     report = hk.housekeep(_cfg())
@@ -108,11 +108,11 @@ def test_removes_nothing_without_an_active_version(install, monkeypatch):
 
 
 def test_profile_cache_still_clears_without_the_browser_extra(profile, monkeypatch):
-    monkeypatch.setattr(hk, "_camoufox_state", lambda: None)
+    monkeypatch.setattr(hk, "_camoucat_state", lambda: None)
 
     report = hk.housekeep(_cfg(profile))
 
-    assert report["browsers"]["status"] == "camoufox_not_installed"
+    assert report["browsers"]["status"] == "camoucat_not_installed"
     assert not (profile / "cache2").exists()
 
 
@@ -197,15 +197,15 @@ def test_prune_removes_old_bundle_and_nothing_in_the_profile(install, profile):
 
     assert not install.old.exists()
     assert not (install.conf / "fonts-old.conf").exists()
-    assert (install.new / "camoufox-bin").exists()
+    assert (install.new / "camoucat-bin").exists()
     assert (profile / "cache2").exists()
 
 
 def test_prune_never_raises(monkeypatch):
     def broken():
-        raise RuntimeError("camoufox changed its layout")
+        raise RuntimeError("camoucat changed its layout")
 
-    monkeypatch.setattr(hk, "_camoufox_state", broken)
+    monkeypatch.setattr(hk, "_camoucat_state", broken)
 
     hk.prune_old_browsers()
 
@@ -226,8 +226,8 @@ async def _run_server_with(monkeypatch, tmp_path, *, launch_fails: bool) -> list
         async def close(self):
             pass
 
-    monkeypatch.setitem(sys.modules, "camoufox", ModuleType("camoufox"))
-    monkeypatch.setitem(sys.modules, "camoufox.async_api", ModuleType("async_api"))
+    monkeypatch.setitem(sys.modules, "camoucat", ModuleType("camoucat"))
+    monkeypatch.setitem(sys.modules, "camoucat.async_api", ModuleType("async_api"))
     monkeypatch.setattr(server, "_BrowserSupervisor", Supervisor)
     monkeypatch.setattr(server, "_socket_path", lambda: tmp_path / "browser.sock")
     monkeypatch.setattr(hk, "prune_old_browsers", lambda: events.append("prune"))

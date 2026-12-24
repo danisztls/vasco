@@ -156,7 +156,7 @@ async def test_disconnect_still_relaunches_immediately(monkeypatch):
 
 
 class _FakeBrowserObj:
-    """Minimal stand-in for a Camoufox Browser: only `is_connected()` is probed
+    """Minimal stand-in for a Camoucat Browser: only `is_connected()` is probed
     by `_BrowserSupervisor._alive`."""
 
     def __init__(self) -> None:
@@ -167,7 +167,7 @@ class _FakeBrowserObj:
 
 
 def _stub_supervisor(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, dict[str, int]]:
-    """A real `_BrowserSupervisor` whose launch/close are stubbed (no camoufox)."""
+    """A real `_BrowserSupervisor` whose launch/close are stubbed (no camoucat)."""
     sup = bs._BrowserSupervisor({}, is_persistent=False)
     counts = {"launch": 0, "close": 0}
 
@@ -467,7 +467,7 @@ def _cfg(**browser: Any) -> SimpleNamespace:
 def test_build_launch_kwargs_user_data_dir_enables_persistent_context(
     tmp_path: Path,
 ) -> None:
-    profile = tmp_path / "camoufox-profile"
+    profile = tmp_path / "camoucat-profile"
     kwargs, is_persistent = bs._build_launch_kwargs(_cfg(user_data_dir=str(profile)))
     assert is_persistent is True
     assert kwargs["persistent_context"] is True
@@ -496,7 +496,7 @@ def test_build_launch_kwargs_virtual_display_overrides_headless() -> None:
 
 
 def test_resolve_spoof_os_matches_host_or_explicit_override() -> None:
-    expected_host = bs._HOST_OS_TO_CAMOUFOX.get(platform.system(), "linux")
+    expected_host = bs._HOST_OS_TO_CAMOUCAT.get(platform.system(), "linux")
     # Empty / unset → match the host OS.
     assert bs._resolve_spoof_os("") == expected_host
     # An explicit, valid (case-insensitive) persona wins.
@@ -535,7 +535,7 @@ def test_force_x11_scrubs_wayland_so_browser_stays_off_desktop(
     monkeypatch.setenv("DISPLAY", ":0")
     bs._force_x11_for_virtual_display()
     assert "WAYLAND_DISPLAY" not in os.environ
-    assert "DISPLAY" not in os.environ  # Camoufox sets its own :N for the Xvfb
+    assert "DISPLAY" not in os.environ  # Camoucat sets its own :N for the Xvfb
     assert os.environ["MOZ_ENABLE_WAYLAND"] == "0"
 
 

@@ -254,7 +254,7 @@ def _ytdlp_base_opts(cfg: Any | None) -> dict[str, Any]:
     yt-dlp's ``cookiesfrombrowser`` expects a tuple
     ``(browser_name, profile, keyring, container)`` — we only set the browser name,
     leaving the rest defaulted. Reads the user's real on-disk browser profile, not
-    Camoufox.
+    Camoucat.
     """
     # `extractor_retries=0`: yt-dlp's default of 3 retries is wasteful for
     # extractor errors, which are almost always terminal (login_required,

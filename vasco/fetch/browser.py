@@ -5,11 +5,11 @@
 
 The browser tier runs as a separate, long-lived peer service
 (``vasco browser-server`` → ``vasco/fetch/browser_server.py``) that owns the
-Camoufox process. This module is a thin client: ``BrowserPool`` connects to the
+Camoucat process. This module is a thin client: ``BrowserPool`` connects to the
 server's UNIX socket (``$XDG_RUNTIME_DIR/vasco/browser.sock``) and proxies fetch
 requests to it.
 
-There is **no in-process browser fallback** — camoufox is a dependency of the
+There is **no in-process browser fallback** — camoucat is a dependency of the
 server only, not of this module — so when the server isn't running the browser
 tier raises ``BrowserServerUnavailable``, which the fetch chain turns into a
 ``BROWSER_UNAVAILABLE`` failure (and escalates to the next tier, wayback). All

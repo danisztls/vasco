@@ -42,12 +42,12 @@ dev = [
 semantic = [
     "sentence-transformers>=3.0",
 ]
-# Camoufox (and its Playwright/Firefox bundle) is needed ONLY by the browser
+# Camoucat (formerly Camoufox, with its Playwright/Firefox bundle) is needed ONLY by the browser
 # server (`vasco browser-server`). The fetch client proxies to that peer service
 # and never launches a browser in-process, so core `vasco` doesn't depend on it.
 # Install on the host that runs the browser server: `uv tool install '.[browser]'`.
 browser = [
-    "camoufox[geoip]>=0.5.5",
+    "camoucat[geoip]>=0.5.12",
 ]
 
 [dependency-groups]

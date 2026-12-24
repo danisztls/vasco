@@ -14,7 +14,7 @@ Three processes, each independently useful:
   CLI  ──────────────────────────┐  (in-process: daemon-free ground truth)
                                  │
   MCP server  ──┐                ├──► fetch pipeline ──► browser-server
-  other clients ┴──► vascod ─────┘      cache (sqlite)     (Camoufox)
+  other clients ┴──► vascod ─────┘      cache (sqlite)     (Camoucat)
                     UNIX socket
                     single-flight
                     rate limiting
@@ -22,7 +22,7 @@ Three processes, each independently useful:
 
 - **`vasco <cmd>`** — the CLI runs the pipeline **in-process**, so it stays the daemon-free debug path. It still shares the cache (same SQLite file).
 - **`vasco serve`** (_vascod_) — resident daemon owning one `Config` + one `Cache`, serving the whole API over `$XDG_RUNTIME_DIR/vasco/vascod.sock`. Adds cross-consumer **single-flight dedup** and **per-domain rate limiting** — only meaningful because every consumer funnels through one process. MCP routes through it, falling back in-process when it isn't running.
-- **`vasco browser-server`** — owns the Camoufox process. A **peer** service, not a child: vascod is just a client of it, so a browser crash can't take the daemon down. Camoufox lives in the `[browser]` extra and is imported nowhere else; when the server is down, browser-tier fetches return a typed `browser_unavailable` and the chain escalates past it.
+- **`vasco browser-server`** — owns the Camoucat process. A **peer** service, not a child: vascod is just a client of it, so a browser crash can't take the daemon down. Camoucat lives in the `[browser]` extra and is imported nowhere else; when the server is down, browser-tier fetches return a typed `browser_unavailable` and the chain escalates past it.
 
 ## Compared with WebFetch
 
@@ -66,10 +66,10 @@ git clone git@github.com:danisztls/vasco.git
 cd vasco
 uv sync                                # core: CLI + MCP + daemon
 uv sync --extra browser                # only on the host running `vasco browser-server`
-uv run python -m camoufox fetch        # one-time: download the patched Firefox
+uv run python -m camoucat fetch        # one-time: download the patched Firefox
 ```
 
-Optional extras: `browser` (Camoufox stealth browser tier), `semantic` (sentence-transformers ranking for `extract --rank semantic`).
+Optional extras: `browser` (Camoucat stealth browser tier), `semantic` (sentence-transformers ranking for `extract --rank semantic`).
 
 External binaries, all optional and feature-scoped:
 
@@ -102,9 +102,9 @@ vasco logs      stats [--days 1]
 vasco config    show
 vasco serve             # vascod
 vasco mcp               # MCP server on stdio
-vasco browser-server    # Camoufox browser tier
+vasco browser-server    # Camoucat browser tier
 vasco browser-solve <url>   # hold a page open for a manual captcha solve over VNC
-vasco browser-clean [--dry-run]   # delete old Camoufox installs and profile caches; keeps cookies and sessions
+vasco browser-clean [--dry-run]   # delete old Camoucat installs and profile caches; keeps cookies and sessions
 ```
 
 Every content command takes `--human/-H` (force pretty output even when piped) and `--json` (force machine output even on a terminal). By default output **auto-detects the TTY**: rich rendering on a terminal, JSON/NDJSON when piped. Machine output is byte-for-byte identical either way.
@@ -318,7 +318,7 @@ fetch:
 
 browser: # all resolved server-side by `vasco browser-server`
   headless: true
-  user_data_dir: "" # non-empty path → persistent Camoufox profile
+  user_data_dir: "" # non-empty path → persistent Camoucat profile
   block_ads: true # abort third-party ad/tracker requests
   clear_cookies_on_wall: true # on a login wall, clear that domain's cookies + retry
 

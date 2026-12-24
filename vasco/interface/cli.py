@@ -934,7 +934,7 @@ def browser_clean(
     human: HumanOpt = False,
     json_: JsonOpt = False,
 ) -> None:
-    """Delete old Camoufox browser installs and profile caches.
+    """Delete old Camoucat browser installs and profile caches.
 
     Keeps the active browser, any browser still running, and all session state
     (cookies, logins, site storage). The profile cache can only be cleared while
@@ -958,7 +958,7 @@ def browser_clean(
 
 @app.command("browser-server")
 def browser_server() -> None:
-    """Run a persistent Camoufox browser server on a UNIX socket.
+    """Run a persistent Camoucat browser server on a UNIX socket.
 
     Other vasco consumers (MCP, CLI, library callers like claudinho) connect
     to the shared browser automatically — zero cold start, one Firefox process.

@@ -411,7 +411,7 @@ async def test_lifespan_prewarm_failure_does_not_kill_server(
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
 
     async def boom(self: Any) -> None:
-        raise RuntimeError("camoufox missing")
+        raise RuntimeError("camoucat missing")
 
     monkeypatch.setattr(_browser.BrowserPool, "_ensure_started", boom)
 

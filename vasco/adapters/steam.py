@@ -14,7 +14,7 @@ Two page types are claimed:
 
 - **App** (``/app/<id>``) → the storefront ``appdetails`` API is the spine
   (price/genres/metacritic/release/platforms), enriched **best-effort** by the
-  public ``appreviews`` summary, the live ``GetNumberOfCurrentPlayers`` count,
+  public ``ajaxappreviews`` summary, the live ``GetNumberOfCurrentPlayers`` count,
   and — when an ITAD key is configured — IsThereAnyDeal historical pricing
   (all-time low + recent price log; see :mod:`vasco.adapters.itad`). The calls
   run concurrently; only ``appdetails`` can fail the fetch.
@@ -137,7 +137,7 @@ def _appreviews_url(app_id: str, num_per_page: int = 0) -> str:
     # keeps the displayed review_score/total_reviews consistent. Default filter
     # (helpfulness) returns the store page's representative reviews.
     return (
-        f"{_STORE}/appreviews/{app_id}?json=1&num_per_page={num_per_page}"
+        f"{_STORE}/ajaxappreviews/{app_id}?json=1&num_per_page={num_per_page}"
         "&language=all&purchase_type=all&review_type=all"
     )
 

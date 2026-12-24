@@ -257,7 +257,7 @@ def _app_fetcher(
     async def _fetch(target: str):
         if "/api/appdetails" in target:
             return (details, 200, {}, details_reason, "http")
-        if "/appreviews/" in target:
+        if "/ajaxappreviews/" in target:
             return (reviews, 200, {}, reviews_reason, "http")
         if "GetNumberOfCurrentPlayers" in target:
             return (players, 200, {}, players_reason, "http")
@@ -305,7 +305,7 @@ def test_fetch_app_max_reviews_zero_disables_bodies() -> None:
         captured.append(target)
         if "/api/appdetails" in target:
             return (_fx("appdetails_1145360.json"), 200, {}, FailureReason.OK, "http")
-        if "/appreviews/" in target:
+        if "/ajaxappreviews/" in target:
             return (_fx("appreviews_1145360.json"), 200, {}, FailureReason.OK, "http")
         return (_fx("players_1145360.json"), 200, {}, FailureReason.OK, "http")
 
@@ -318,7 +318,7 @@ def test_fetch_app_max_reviews_zero_disables_bodies() -> None:
     # summary still folds; individual bodies suppressed and not requested
     assert p["total_reviews"] == 304159
     assert "reviews" not in p
-    reviews_url = next(t for t in captured if "/appreviews/" in t)
+    reviews_url = next(t for t in captured if "/ajaxappreviews/" in t)
     assert "num_per_page=0" in reviews_url
 
 
@@ -447,7 +447,7 @@ def test_region_honors_cfg() -> None:
         captured.append(target)
         if "/api/appdetails" in target:
             return (_fx("appdetails_1145360.json"), 200, {}, FailureReason.OK, "http")
-        if "/appreviews/" in target:
+        if "/ajaxappreviews/" in target:
             return (_fx("appreviews_1145360.json"), 200, {}, FailureReason.OK, "http")
         return (_fx("players_1145360.json"), 200, {}, FailureReason.OK, "http")
 
@@ -491,7 +491,7 @@ def test_url_region_reaches_the_store_and_itad(
         captured.append(target)
         if "/api/appdetails" in target:
             return (_fx("appdetails_1145360.json"), 200, {}, FailureReason.OK, "http")
-        if "/appreviews/" in target:
+        if "/ajaxappreviews/" in target:
             return (_fx("appreviews_1145360.json"), 200, {}, FailureReason.OK, "http")
         return (_fx("players_1145360.json"), 200, {}, FailureReason.OK, "http")
 

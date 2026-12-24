@@ -17,14 +17,22 @@ scraping ``poly-card`` markup brittle):
   are then relevance-sorted against the query recovered from the URL so
   MercadoLivre's premium-ad placement (off-keyword products injected into the
   native order) sinks to the bottom; off-keyword items are demoted by default and
-  dropped only when ``mercadolivre.drop_off_query`` is set.
+  dropped only when ``mercadolivre.drop_off_query`` is set. Each result takes
+  the seller name and official-store cockade from its rendered card (JSON-LD has
+  no seller). The page's own quality filters (MercadoLíderes, lojas oficiais,
+  Full, frete grátis, condição, origem, parcelamento, desconto) are listed in
+  ``quality.filters`` with the URL that applies each one — seller reputation is
+  absent from search results, so ML's "Melhores vendedores" filter is how a
+  search is narrowed by it.
 - **Product/detail pages** (``.../p/MLB<id>``, the ``.../up/MLBU<id>`` "unified
   product" form, ``produto.mercadolivre.com.br/MLB-<id>-...``) embed a single
   rich ``Product`` (offers with shippingDetails,
   itemCondition, aggregateRating, brand, sku, color, description). A few
-  display-only extras JSON-LD omits — seller, sold-count, installments,
-  struck-through original price, the spec table — are lifted best-effort from the
-  rendered ``ui-pdp-*`` / ``andes-*`` HTML (never fatal if the markup moves).
+  display-only extras JSON-LD omits — seller and their reputation
+  (``seller_info``: sales, MercadoLíder medal, thermometer), sold-count,
+  installments, struck-through original price, the spec table — are lifted
+  best-effort from the rendered ``ui-pdp-*`` / ``ui-seller-data-status`` HTML
+  (never fatal if the markup moves).
 
 Public surface:
 - ``is_mercadolivre_url(url)`` — match a mercadolivre.com.br URL.
@@ -252,6 +260,43 @@ def _card_price(card: Any, selector: str) -> int | float | None:
     return _brl_to_num(f"{fraction.get_text()},{cents.get_text() if cents else 0}")
 
 
+def _card_seller(card: Any) -> tuple[str | None, bool | None]:
+    """A search card names its seller, and badges an official store with a
+    cockade. Cards of ordinary sellers mostly name nobody, so ``False`` is never
+    claimed: an unbadged card is unknown, not "not official"."""
+    el = card.select_one(".poly-component__seller")
+    if el is None:
+        return None, None
+    name = re.sub(r"^por\s+", "", el.get_text(" ", strip=True), flags=re.IGNORECASE)
+    official = el.select_one('[aria-label="Loja oficial"], use[href="#poly_cockade"]')
+    return name or None, True if official is not None else None
+
+
+def _card_url_key(url: str) -> str | None:
+    """Join a card to its JSON-LD product: the catalog id from the path, so the
+    card's ``pdp_filters`` (which names one seller's listing) doesn't decide."""
+    return _product_id(urlsplit(url).path) or _product_id(url)
+
+
+def _merge_card_sellers(products: list[dict[str, Any]], html: str) -> None:
+    """JSON-LD carries no seller; the rendered cards of the same page do."""
+    sellers: dict[str, tuple[str | None, bool | None]] = {}
+    for card in _soup(html).select("div.poly-card"):
+        link = card.select_one("a.poly-component__title")
+        href = link.get("href") if link else None
+        if not isinstance(href, str) or urlsplit(href).hostname == _AD_CLICK_HOST:
+            continue
+        key = _card_url_key(href)
+        seller = _card_seller(card)
+        if key and any(seller) and key not in sellers:
+            sellers[key] = seller
+    for p in products:
+        key = _card_url_key(p.get("url") or "")
+        if key in sellers:
+            name, official = sellers[key]
+            p.update(_compact({"seller": name, "official_store": official}))
+
+
 def _card_product(card: Any, position: int) -> dict[str, Any] | None:
     link = card.select_one("a.poly-component__title")
     href = link.get("href") if link else None
@@ -263,7 +308,7 @@ def _card_product(card: Any, position: int) -> dict[str, Any] | None:
         return None
     picture = card.select_one("img.poly-component__picture")
     image = picture.get("src") if picture else None
-    seller = card.select_one(".poly-component__seller")
+    seller, official_store = _card_seller(card)
     shipping = card.select_one(".poly-component__shipping-v2")
     return _compact(
         {
@@ -274,7 +319,8 @@ def _card_product(card: Any, position: int) -> dict[str, Any] | None:
             "price": _card_price(card, ".poly-price__current .andes-money-amount"),
             "original_price": _card_price(card, ".andes-money-amount--previous"),
             "currency": "BRL",
-            "seller": seller.get_text(" ", strip=True) if seller else None,
+            "seller": seller,
+            "official_store": official_store,
             "free_shipping": True
             if shipping and "grátis" in shipping.get_text().lower()
             else None,
@@ -309,7 +355,79 @@ def _parse_search(html: str) -> list[dict[str, Any]]:
         parsed = _search_product(item, position)
         if parsed is not None:
             out.append(parsed)
+    try:
+        _merge_card_sellers(out, html)
+    except Exception as exc:  # pragma: no cover - defensive, cards are extras
+        log.debug("mercadolivre card sellers failed: %s", exc)
     return out
+
+
+# ---------------------------------------------------------------------------
+# Search filters (MercadoLivre's own, applied through the URL)
+# ---------------------------------------------------------------------------
+
+# The sidebar filters that say something about the seller or the offer rather
+# than the product's own attributes (brand, colour, waterproof, …). Each comes
+# with the URL that applies it, so a caller narrows a search by fetching that URL.
+_QUALITY_FILTERS: frozenset[str] = frozenset(
+    {
+        "power_seller",  # Melhores vendedores = MercadoLíderes only
+        "official_store",
+        "shipping",  # Full (shipped from ML's own warehouses)
+        "shipping_cost",
+        "ITEM_CONDITION",
+        "SHIPPING_ORIGIN",
+        "installments",
+        "discount",
+    }
+)
+
+
+def _search_filters(html: str) -> tuple[list[dict[str, Any]], list[str]]:
+    """``(available, applied)`` quality filters of a search page.
+
+    Every sidebar link carries its filter in the fragment
+    (``#applied_filter_id=…&applied_value_name=…&applied_value_results=…``),
+    which is steadier than the sidebar's markup. ``applied`` are the labels of the
+    filter chips above the results; a filter already applied isn't offered again.
+    """
+    soup = _soup(html)
+    applied = [
+        t
+        for el in soup.select(".ui-search-applied-filters__tag .andes-tag__label")
+        if (t := el.get_text(" ", strip=True))
+    ]
+    applied_lower = {a.lower() for a in applied}
+    out: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    for a in soup.select('a[href*="applied_filter_id"]'):
+        href = a.get("href")
+        if not isinstance(href, str) or "#" not in href:
+            continue
+        base, frag = href.split("#", 1)
+        fields = {k: v[0] for k, v in parse_qs(unquote(frag)).items() if v}
+        filter_id = fields.get("applied_filter_id")
+        value = fields.get("applied_value_name") or a.get_text(" ", strip=True)
+        if filter_id not in _QUALITY_FILTERS or not value:
+            continue
+        if value.lower() in applied_lower or (filter_id, value) in seen:
+            continue
+        seen.add((filter_id, value))
+        # The on/off switches (Full, frete grátis) all claim "1" result.
+        results = fields.get("applied_value_results")
+        results = results if results and results.isdigit() and results != "1" else None
+        out.append(
+            _compact(
+                {
+                    "filter": filter_id,
+                    "name": fields.get("applied_filter_name"),
+                    "value": value,
+                    "results": int(results) if results else None,
+                    "url": base,
+                }
+            )
+        )
+    return out, applied
 
 
 # ---------------------------------------------------------------------------
@@ -389,11 +507,13 @@ def _apply_relevance(
 # ---------------------------------------------------------------------------
 
 
-def _sold_quantity(subtitle: str | None) -> int | None:
-    """Parse ML's "+5 mil vendidos" / "+100 vendidos" → 5000 / 100."""
-    if not subtitle:
-        return None
-    m = re.search(r"([\d.,]+)\s*(mil|mi)?\s*vendido", subtitle, re.IGNORECASE)
+_COUNT_RE = r"([\d.,]+)\s*(mil|mi)?\b"
+
+
+def _count(text: str, suffix: str = "") -> int | None:
+    """Parse ML's rounded counts ("+10 mil", "+73,3 mil", "+1.500", "1") into
+    the lower bound they state. ``suffix`` is a regex the count must precede."""
+    m = re.search(_COUNT_RE + r"\s*" + suffix, text, re.IGNORECASE)
     if not m:
         return None
     base = _brl_to_num(m.group(1))
@@ -401,6 +521,86 @@ def _sold_quantity(subtitle: str | None) -> int | None:
         return None
     factor = {"mil": 1000, "mi": 1_000_000}.get((m.group(2) or "").lower(), 1)
     return int(base * factor)
+
+
+def _sold_quantity(subtitle: str | None) -> int | None:
+    """Parse ML's "+5 mil vendidos" / "+100 vendidos" → 5000 / 100."""
+    return _count(subtitle, "vendido") if subtitle else None
+
+
+_MELIDATA_EVENT_RE = re.compile(r'melidata\(\s*"add"\s*,\s*"event_data"\s*,\s*')
+
+
+def _melidata_event(html: str) -> dict[str, Any]:
+    """The PDP's analytics payload, which carries the seller's id and reputation
+    level next to the item id."""
+    for m in _MELIDATA_EVENT_RE.finditer(html):
+        try:
+            data, _ = json.JSONDecoder().raw_decode(html, m.end())
+        except ValueError:
+            continue
+        if isinstance(data, dict) and data.get("seller_id"):
+            return data
+    return {}
+
+
+def _seller_info(soup: BeautifulSoup, html: str) -> dict[str, Any]:
+    """The seller box of a PDP: who sells it, how much they have sold, their
+    MercadoLíder medal and reputation thermometer.
+
+    The rendered box is the source of truth. The analytics payload only fills in
+    the seller id and the reputation colour: its ``power_seller_status`` says
+    "silver" even for a seller with a single sale, so the medal is read from the
+    page instead.
+    """
+    event = _melidata_event(html)
+    link = soup.select_one(".ui-pdp-seller-summary__link, .ui-pdp-seller__link")
+    name = link.get_text(" ", strip=True) if link else None
+    label = _text(
+        soup, "[class*=seller-summary__label-sold], [class*=seller__label-sold]"
+    )
+    href = link.get("href") if link else None
+
+    sales_text = _text(soup, ".ui-pdp-seller-summary__header__subtitle")
+    sales_text = (sales_text or "").split("|")[-1].strip() or None
+    sales = _count(sales_text, r"vendas?\b") if sales_text else None
+    notes: list[str] = []
+    for item in soup.select(".ui-seller-data-status__info"):
+        title = _text(item, ".ui-seller-data-status__info-title")
+        subtitle = _text(item, ".ui-seller-data-status__info-subtitle")
+        if title and subtitle and subtitle.lower().startswith("venda"):
+            if sales is None:
+                sales = _count(title)
+                sales_text = sales_text or f"{title} vendas"
+        elif subtitle:
+            notes.append(subtitle)
+
+    thermometer = soup.select_one("ul.ui-seller-data-status__thermometer[value]")
+    try:
+        reputation = int(thermometer["value"]) if thermometer else None
+    except (TypeError, ValueError):
+        reputation = None
+    level = event.get("reputation_level")
+
+    return _compact(
+        {
+            "name": name or event.get("seller_name") or None,
+            "id": event.get("seller_id"),
+            "profile_url": urlsplit(href)._replace(query="", fragment="").geturl()
+            if isinstance(href, str) and href.startswith("http")
+            else None,
+            "official_store": True
+            if (label and "loja oficial" in label.lower())
+            or event.get("official_store_id")
+            else None,
+            "sales": sales,
+            "sales_text": sales_text,
+            "mercadolider": _text(soup, ".ui-seller-data-status__title"),
+            "reputation": reputation if reputation and 1 <= reputation <= 5 else None,
+            "reputation_level": level if isinstance(level, str) else None,
+            "reputation_notes": notes,
+        }
+    )
 
 
 def _spec_attributes(soup: BeautifulSoup) -> dict[str, str]:
@@ -433,7 +633,10 @@ def _pdp_extras(html: str) -> dict[str, Any]:
     if installments:
         extras["installments"] = installments
 
-    seller = _text(soup, "[class*=seller__header__title]")
+    seller_info = _seller_info(soup, html)
+    if seller_info:
+        extras["seller_info"] = seller_info
+    seller = seller_info.get("name")
     if seller:
         extras["seller"] = seller
 
@@ -605,7 +808,12 @@ def _parse_product(html: str, url: str) -> list[dict[str, Any]]:
 
 
 def _render_markdown(
-    products: list[dict[str, Any]], *, page_type: str, currency: str
+    products: list[dict[str, Any]],
+    *,
+    page_type: str,
+    currency: str,
+    filters: list[dict[str, Any]] | None = None,
+    applied_filters: list[str] | None = None,
 ) -> str:
     if not products:
         return "# MercadoLivre\n\nNenhum produto encontrado."
@@ -625,10 +833,15 @@ def _render_markdown(
             if p.get("review_count"):
                 rb += f" ({p['review_count']})"
             extras.append(rb)
-        if p.get("brand"):
+        if p.get("brand") and p.get("brand") != p.get("seller"):
             extras.append(p["brand"])
         if p.get("seller"):
-            extras.append(p["seller"])
+            seller = p["seller"]
+            if p.get("official_store") or (p.get("seller_info") or {}).get(
+                "official_store"
+            ):
+                seller += " (loja oficial)"
+            extras.append(seller)
         if p.get("sold_quantity"):
             extras.append(f"{p['sold_quantity']} vendidos")
         if p.get("free_shipping"):
@@ -636,10 +849,31 @@ def _render_markdown(
         if extras:
             head += " — " + " · ".join(extras)
         parts.append(head)
+        if line := _seller_line(p.get("seller_info") or {}):
+            parts.append(f"   Vendedor: {line}")
         for v in p.get("variants") or []:
             price = _fmt_price(v.get("price"), p.get("currency") or currency)
             parts.append(f"   - {v.get('color') or v.get('title', '?')}: {price}")
+    if filters:
+        parts += ["", "Filtros de qualidade (aplique buscando a URL):"]
+        for f in filters:
+            count = f" ({f['results']})" if f.get("results") else ""
+            label = f"{f.get('name')}: {f['value']}" if f.get("name") else f["value"]
+            parts.append(f"- {label}{count} — {f['url']}")
+    if applied_filters:
+        parts += ["", "Filtros aplicados: " + ", ".join(applied_filters)]
     return "\n".join(parts)
+
+
+def _seller_line(info: dict[str, Any]) -> str:
+    bits = [
+        info.get("name"),
+        info.get("mercadolider"),
+        info.get("sales_text"),
+        f"reputação {info['reputation']}/5" if info.get("reputation") else None,
+        *(info.get("reputation_notes") or []),
+    ]
+    return " · ".join(b for b in bits if b)
 
 
 # ---------------------------------------------------------------------------
@@ -743,7 +977,20 @@ async def fetch_mercadolivre(
         getattr(shopping, "currency", None) or "BRL",
     )
     language = getattr(shopping, "language", None) or "pt-BR"
-    markdown = _render_markdown(products, page_type=page_type, currency=currency)
+    filters: list[dict[str, Any]] = []
+    applied_filters: list[str] = []
+    if page_type == "search":
+        try:
+            filters, applied_filters = _search_filters(html_src)
+        except Exception as exc:  # pragma: no cover - defensive, filters are extras
+            log.debug("mercadolivre search filters failed: %s", exc)
+    markdown = _render_markdown(
+        products,
+        page_type=page_type,
+        currency=currency,
+        filters=filters,
+        applied_filters=applied_filters,
+    )
     title = (
         products[0].get("title")
         if page_type == "product" and products
@@ -767,6 +1014,8 @@ async def fetch_mercadolivre(
                 "currency": currency,
                 "result_count": len(products),
                 "products": products,
+                **({"filters": filters} if filters else {}),
+                **({"applied_filters": applied_filters} if applied_filters else {}),
                 **({"filtered": filtered} if filtered else {}),
                 **({"demoted": demoted} if demoted else {}),
             },

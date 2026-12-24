@@ -147,7 +147,11 @@ def test_parse_product_spine_and_extras() -> None:
     assert p["images"] and p["image"] == p["images"][0]
     # best-effort PDP HTML extras
     assert p["sold_quantity"] == 5000
-    assert p["seller"] == "Loja oficial Asus"
+    assert p["seller"] == "Asus"
+    assert p["seller_info"]["official_store"] is True
+    assert (
+        p["seller_info"]["profile_url"] == "https://www.mercadolivre.com.br/loja/asus"
+    )
     assert p["original_price"] == 3899
     assert "10x" in p["installments"]
     assert p["attributes"]  # spec table lifted to a dict
@@ -217,7 +221,7 @@ async def test_fetch_product_reports_single_product() -> None:
     assert env["quality"]["page_type"] == "product"
     assert env["quality"]["result_count"] == 1
     assert env["quality"]["products"][0]["product_id"] == "MLB43417665"
-    assert env["quality"]["products"][0]["seller"] == "Loja oficial Asus"
+    assert env["quality"]["products"][0]["seller"] == "Asus"
 
 
 async def test_fetch_up_product_routes_to_product_parser() -> None:
@@ -234,7 +238,7 @@ async def test_fetch_up_product_routes_to_product_parser() -> None:
     assert env["quality"]["page_type"] == "product"
     assert env["quality"]["result_count"] == 1
     # PDP-only field the search shape never produces, proving the product path ran.
-    assert env["quality"]["products"][0]["seller"] == "Loja oficial Asus"
+    assert env["quality"]["products"][0]["seller"] == "Asus"
 
 
 async def test_fetch_passes_through_escalation_failure() -> None:
@@ -633,3 +637,288 @@ async def test_fetch_search_relevance_filter_disabled() -> None:
     assert env["quality"]["products"][0]["title"] == "Caderno A5"
     assert "demoted" not in env["quality"]
     assert "filtered" not in env["quality"]
+
+
+# --- seller reputation (PDP) -------------------------------------------------
+
+
+def _pdp_with_seller(
+    *,
+    label: str = "Vendido por",
+    name: str = "Spoetry",
+    subtitle: str = "<span>MercadoLíder | </span><span><span>+10 mil vendas</span></span>",
+    medal: str | None = "MercadoLíder Platinum",
+    thermometer: int | None = 5,
+    sales_title: str = "+10 mil",
+    event: dict | None = None,
+) -> str:
+    event = (
+        event
+        if event is not None
+        else {
+            "seller_id": 3244936463,
+            "seller_name": name,
+            "reputation_level": "5_green",
+            "power_seller_status": "silver",
+            "official_store_id": None,
+        }
+    )
+    product = {
+        "@type": "Product",
+        "name": "Fone",
+        "sku": "MLB7381698236",
+        "offers": {"price": 72, "priceCurrency": "BRL", "url": PRODUCT_URL},
+    }
+    medal_html = (
+        f'<p class="ui-seller-data-status__title"><span>{medal}</span></p>'
+        if medal
+        else ""
+    )
+    thermo_html = (
+        f'<ul class="ui-seller-data-status__thermometer" value="{thermometer}"></ul>'
+        if thermometer is not None
+        else ""
+    )
+    return (
+        '<html><body><script type="application/ld+json">'
+        + json.dumps(product)
+        + "</script>"
+        '<div class="ui-pdp-seller-summary__header">'
+        f'<span class="ui-pdp-seller-summary__label-sold"><span>{label}</span></span>'
+        '<a class="ui-pdp-seller-summary__link" '
+        'href="https://www.mercadolivre.com.br/pagina/nzedvcif?item_id=MLB1#origin=vpp">'
+        f"<span>{name}</span></a>"
+        f'<p class="ui-pdp-seller-summary__header__subtitle">{subtitle}</p></div>'
+        '<div class="ui-seller-data-status__container">'
+        + medal_html
+        + thermo_html
+        + '<div class="ui-seller-data-status__info">'
+        f'<p class="ui-seller-data-status__info-title"><span>{sales_title}</span></p>'
+        '<p class="ui-seller-data-status__info-subtitle"><span>Vendas</span></p></div>'
+        '<div class="ui-seller-data-status__info">'
+        '<p class="ui-seller-data-status__info-subtitle"><span>Bom atendimento</span></p></div>'
+        '<div class="ui-seller-data-status__info">'
+        '<p class="ui-seller-data-status__info-subtitle"><span>Entrega no prazo</span></p></div>'
+        "</div>"
+        f'<script>melidata("add","event_data",{json.dumps(event)});</script>'
+        "</body></html>"
+    )
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("+10 mil vendas", 10000),
+        ("+73,3 mil", 73300),
+        ("+1.500", 1500),
+        ("1 venda", 1),
+        ("+2 mi vendas", 2_000_000),
+        ("sem número", None),
+    ],
+)
+def test_count(text: str, expected: int | None) -> None:
+    assert M._count(text) == expected
+
+
+def test_seller_info_reads_sales_medal_and_reputation() -> None:
+    [p] = M._parse_product(_pdp_with_seller(), PRODUCT_URL)
+    assert p["seller"] == "Spoetry"
+    assert p["seller_info"] == {
+        "name": "Spoetry",
+        "id": 3244936463,
+        "profile_url": "https://www.mercadolivre.com.br/pagina/nzedvcif",
+        "sales": 10000,
+        "sales_text": "+10 mil vendas",
+        "mercadolider": "MercadoLíder Platinum",
+        "reputation": 5,
+        "reputation_level": "5_green",
+        "reputation_notes": ["Bom atendimento", "Entrega no prazo"],
+    }
+
+
+def test_seller_without_medal_is_not_called_a_mercadolider() -> None:
+    """The analytics payload says "silver" even for a one-sale seller; only the
+    medal on the page counts."""
+    [p] = M._parse_product(
+        _pdp_with_seller(
+            subtitle="<span>1 venda</span>", medal=None, thermometer=4, sales_title="1"
+        ),
+        PRODUCT_URL,
+    )
+    info = p["seller_info"]
+    assert info["sales"] == 1
+    assert info["sales_text"] == "1 venda"
+    assert info["reputation"] == 4
+    assert "mercadolider" not in info
+
+
+def test_seller_official_store_from_label_or_event() -> None:
+    [labelled] = M._parse_product(_pdp_with_seller(label="Loja oficial"), PRODUCT_URL)
+    assert labelled["seller_info"]["official_store"] is True
+    [by_event] = M._parse_product(
+        _pdp_with_seller(event={"seller_id": 1, "official_store_id": 190206}),
+        PRODUCT_URL,
+    )
+    assert by_event["seller_info"]["official_store"] is True
+    [plain] = M._parse_product(_pdp_with_seller(), PRODUCT_URL)
+    assert "official_store" not in plain["seller_info"]
+
+
+def test_seller_sales_fall_back_to_the_status_box() -> None:
+    [p] = M._parse_product(_pdp_with_seller(subtitle=""), PRODUCT_URL)
+    assert p["seller_info"]["sales"] == 10000
+    assert p["seller_info"]["sales_text"] == "+10 mil vendas"
+
+
+def test_seller_reaches_the_markdown() -> None:
+    products = M._parse_product(_pdp_with_seller(), PRODUCT_URL)
+    md = M._render_markdown(products, page_type="product", currency="BRL")
+    assert (
+        "Vendedor: Spoetry · MercadoLíder Platinum · +10 mil vendas · reputação 5/5"
+        " · Bom atendimento · Entrega no prazo"
+    ) in md
+
+
+# --- search: card sellers + MercadoLivre's quality filters --------------------
+
+
+def _official_card(href: str, seller: str) -> str:
+    return (
+        '<div class="poly-card">'
+        f'<a class="poly-component__title" href="{href}">X</a>'
+        f'<span class="poly-component__seller">{seller} '
+        '<svg aria-label="Loja oficial"><use href="#poly_cockade"></use></svg></span>'
+        "</div>"
+    )
+
+
+def test_search_jsonld_products_get_the_card_seller() -> None:
+    graph = {
+        "@graph": [
+            {
+                "@type": "Product",
+                "name": name,
+                "offers": {
+                    "price": 10,
+                    "url": f"https://www.mercadolivre.com.br/x/p/{pid}",
+                },
+            }
+            for name, pid in [("Fone JBL", "MLB111"), ("Fone genérico", "MLB222")]
+        ]
+    }
+    html = (
+        '<html><body><script type="application/ld+json">'
+        + json.dumps(graph)
+        + "</script>"
+        + _official_card(
+            "https://www.mercadolivre.com.br/x/p/MLB111?pdp_filters=item_id%3AMLB9#position=1",
+            "JBL",
+        )
+        + "</body></html>"
+    )
+    jbl, generic = M._parse_search(html)
+    assert jbl["seller"] == "JBL"
+    assert jbl["official_store"] is True
+    assert "seller" not in generic and "official_store" not in generic
+
+
+def test_card_path_marks_official_store() -> None:
+    [p] = M._parse_search(
+        "<html><body>"
+        + _official_card("https://www.mercadolivre.com.br/x/p/MLB333", "Dell")
+        + "</body></html>"
+    )
+    assert p["seller"] == "Dell"
+    assert p["official_store"] is True
+
+
+def _filter_link(
+    base: str, filter_id: str, filter_name: str, value: str, n: int
+) -> str:
+    from urllib.parse import quote_plus
+
+    frag = (
+        f"applied_filter_id%3D{filter_id}%26applied_filter_name%3D{quote_plus(filter_name)}"
+        f"%26applied_value_name%3D{quote_plus(value)}%26applied_value_results%3D{n}"
+    )
+    return f'<li class="ui-search-filter-container"><a href="{base}#{frag}">{value}</a></li>'
+
+
+_FILTERS_HTML = (
+    "<html><body>"
+    '<section class="ui-search-applied-filters">'
+    '<div class="andes-tag ui-search-applied-filters__tag">'
+    '<div class="andes-tag__label">Novo</div></div></section>'
+    + _filter_link(
+        "https://lista.mercadolivre.com.br/fone_BestSellers_YES_NoIndex_True",
+        "power_seller",
+        "Filtro MercadoLíderes",
+        "Melhores vendedores",
+        1856,
+    )
+    + _filter_link(
+        "https://lista.mercadolivre.com.br/fone_Frete_Full_NoIndex_True",
+        "shipping",
+        "Tipo de envio",
+        "Full",
+        1,
+    )
+    + _filter_link(
+        "https://lista.mercadolivre.com.br/fone_ITEM*CONDITION_2230284_NoIndex_True",
+        "ITEM_CONDITION",
+        "Condição",
+        "Novo",
+        2435,
+    )
+    + _filter_link(
+        "https://lista.mercadolivre.com.br/fone_BRAND_9344_NoIndex_True",
+        "BRAND",
+        "Marca",
+        "JBL",
+        300,
+    )
+    + "</body></html>"
+)
+
+
+def test_search_filters_keep_quality_ones_with_their_urls() -> None:
+    filters, applied = M._search_filters(_FILTERS_HTML)
+    assert applied == ["Novo"]
+    assert filters == [
+        {
+            "filter": "power_seller",
+            "name": "Filtro MercadoLíderes",
+            "value": "Melhores vendedores",
+            "results": 1856,
+            "url": "https://lista.mercadolivre.com.br/fone_BestSellers_YES_NoIndex_True",
+        },
+        # On/off switches all claim "1" result, so no count is reported.
+        {
+            "filter": "shipping",
+            "name": "Tipo de envio",
+            "value": "Full",
+            "url": "https://lista.mercadolivre.com.br/fone_Frete_Full_NoIndex_True",
+        },
+    ]
+
+
+async def test_fetch_search_reports_filters() -> None:
+    html = _fx("search.html").replace("</body>", _FILTERS_HTML + "</body>")
+
+    async def fake_fetch_html(_url: str):
+        return html, 200, {}, M.FailureReason.OK, "browser"
+
+    env = await M.fetch_mercadolivre(SEARCH_URL, fetch_html=fake_fetch_html)
+    q = env["quality"]
+    assert [f["filter"] for f in q["filters"]] == ["power_seller", "shipping"]
+    assert q["applied_filters"] == ["Novo"]
+    assert "Filtro MercadoLíderes: Melhores vendedores (1856)" in env["markdown"]
+    assert "Filtros aplicados: Novo" in env["markdown"]
+
+
+async def test_fetch_product_has_no_filters() -> None:
+    async def fake_fetch_html(_url: str):
+        return _fx("product.html"), 200, {}, M.FailureReason.OK, "browser"
+
+    env = await M.fetch_mercadolivre(PRODUCT_URL, fetch_html=fake_fetch_html)
+    assert "filters" not in env["quality"]
